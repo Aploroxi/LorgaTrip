@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="36" fill="#235347"/>
+  <!-- Route winding line -->
+  <path d="M 38 144 C 70 130, 62 108, 96 108 C 130 108, 124 134, 154 128" fill="none" stroke="#C85A32" stroke-width="8" stroke-linecap="round" stroke-dasharray="1 14"/>
+  <!-- Simple campervan silhouette -->
+  <g fill="#FAF8F4">
+    <path d="M 38 106 L 38 66 C 38 56 46 48 56 48 L 122 48 C 134 48 140 56 144 68 L 154 76 C 158 80 160 85 160 91 L 160 106 C 160 112 155 116 149 116 L 140 116 A 14 14 0 0 0 114 116 L 78 116 A 14 14 0 0 0 52 116 L 46 116 C 41 116 38 112 38 106 Z"/>
+    <!-- Windows -->
+    <rect x="52" y="62" width="28" height="22" rx="5" fill="#235347"/>
+    <rect x="88" y="62" width="26" height="22" rx="5" fill="#235347"/>
+    <path d="M 122 62 L 136 62 L 146 76 L 146 84 L 122 84 Z" fill="#235347"/>
+    <!-- Terracotta stripe -->
+    <rect x="44" y="92" width="110" height="7" rx="3.5" fill="#C85A32"/>
+    <!-- Wheels -->
+    <circle cx="65" cy="116" r="11" fill="#1A2024"/>
+    <circle cx="65" cy="116" r="4.5" fill="#FAF8F4"/>
+    <circle cx="127" cy="116" r="11" fill="#1A2024"/>
+    <circle cx="127" cy="116" r="4.5" fill="#FAF8F4"/>
+  </g>
+</svg>

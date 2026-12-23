@@ -1,0 +1,218 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --color-forest: #235347;
+  --color-forest-dark: #193d34;
+  --color-terra: #c85a32;
+  --color-terra-dark: #a64624;
+  --color-cream: #f7f5f0;
+  --color-sand: #ebe6dc;
+  --color-border-warm: #cfc8ba;
+  --color-ink: #1a2024;
+  --color-ink-muted: #47525c;
+  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html {
+    font-size: 18px;
+    background-color: #f7f5f0;
+    color: #1a2024;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #f7f5f0;
+    color: #1a2024;
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+
+  /* Empêche le zoom automatique sur iPhone Safari et garantit une bonne lisibilité */
+  input,
+  textarea,
+  select,
+  button {
+    font-size: max(16px, 0.95rem);
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+/* Marqueurs Leaflet personnalisés */
+.lt-marker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ffffff;
+  color: #1a2024;
+  border: 2px solid #235347;
+  border-radius: 9999px;
+  padding: 2px 9px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  transform: translate(-50%, -100%);
+}
+
+.lt-marker-start {
+  border-color: #235347;
+}
+
+.lt-marker-start .lt-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: #235347;
+  flex-shrink: 0;
+}
+
+.lt-marker-end {
+  border-color: #c85a32;
+}
+
+.lt-marker-end .lt-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: #c85a32;
+  flex-shrink: 0;
+}
+
+.lt-marker-via {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1a2024;
+  border: 1.5px solid #47525c;
+  border-radius: 9999px;
+  padding: 1px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  transform: translate(-50%, -50%);
+}
+
+.lt-marker-via .lt-dot-via {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #47525c;
+  flex-shrink: 0;
+}
+
+/* Grille du croquis sur écran large (md+) */
+@media (min-width: 768px) {
+  .step-body-grid {
+    display: grid;
+    grid-template-columns: 1.45fr 1fr;
+    gap: 1.15rem;
+    align-items: stretch;
+  }
+}
+
+/* Orientation paysage A4 forcée au niveau racine (hors @media print) */
+@page {
+  size: A4 landscape;
+  margin: 7mm;
+}
+
+/* Feuille de style d'impression A4 PAYSAGE — 2 jours verticaux côte à côte par page, pleine hauteur */
+@media print {
+  html,
+  body {
+    font-size: 14px !important;
+    background: #ffffff !important;
+    color: #1a2024 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .print-hidden {
+    display: none !important;
+  }
+
+  .print-cover {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 12px !important;
+    border: 1.5px solid #235347 !important;
+    background: #f7f5f0 !important;
+    padding: 4px 12px !important;
+    margin-bottom: 3mm !important;
+    border-radius: 8px !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Flex-wrap multi-pages fiable dans l'aperçu PDF Chromium (évite "Aperçu indisponible") */
+  .steps-print-grid {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 5mm !important;
+    align-items: stretch !important;
+  }
+
+  .step-card {
+    display: flex !important;
+    flex-direction: column !important;
+    width: calc(50% - 2.5mm) !important;
+    box-sizing: border-box !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    border: 1.5px solid #9e9689 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 10px 11px !important;
+    border-radius: 8px !important;
+  }
+
+  /* Page 1 : titre + étapes 1 et 2 */
+  .steps-print-grid > .step-card:nth-child(-n + 2) {
+    height: 166mm !important;
+  }
+
+  /* Pages 2+ : 2 étapes pleine hauteur */
+  .steps-print-grid > .step-card:nth-child(n + 3) {
+    height: 184mm !important;
+  }
+
+  /* 2 colonnes fidèles au croquis à l'intérieur de chaque demi-page */
+  .step-body-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid !important;
+    grid-template-columns: 1.3fr 1fr !important;
+    gap: 9px !important;
+    align-items: stretch !important;
+  }
+
+  .print-clean-input {
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .print-description-box {
+    flex: 1;
+    border: 1px solid #b5aea0 !important;
+    background: #faf9f6 !important;
+    padding: 9px 10px !important;
+    border-radius: 6px !important;
+    line-height: 1.42 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    overflow-wrap: break-word !important;
+  }
+}
