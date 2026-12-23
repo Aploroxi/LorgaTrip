@@ -197,13 +197,30 @@
     border-radius: 8px !important;
   }
 
-  /* Hauteurs calibrées pour tenir entièrement même avec les marges AirPrint iOS Safari */
+  /* 1. PC / Desktop (par défaut) : pleine hauteur A4 paysage sans blanc en bas */
   .print-page-first .step-card {
-    height: 146mm !important;
+    height: 168mm !important;
   }
 
   .print-page:not(.print-page-first) .step-card {
-    height: 164mm !important;
+    height: 186mm !important;
+  }
+
+  .static-print-map {
+    height: 60mm !important;
+  }
+
+  /* 2. iPhone / iPad (Safari AirPrint) : calibré sur la hauteur imprimable réelle d'iOS */
+  html.platform-ios .print-page-first .step-card {
+    height: 135mm !important;
+  }
+
+  html.platform-ios .print-page:not(.print-page-first) .step-card {
+    height: 155mm !important;
+  }
+
+  html.platform-ios .static-print-map {
+    height: 50mm !important;
   }
 
   /* 2 colonnes fidèles au croquis à l'intérieur de chaque demi-page */
