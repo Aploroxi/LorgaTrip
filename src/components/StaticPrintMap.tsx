@@ -77,7 +77,7 @@ export function StaticPrintMap({ step }: StaticPrintMapProps) {
 
   if (allPoints.length === 0) {
     return (
-      <div className="hidden print:flex print:h-[60mm] print:shrink-0 print:grow-0 items-center justify-center rounded-lg border border-[#9E9689] bg-[#F5F2EA] text-sm font-semibold text-ink-muted">
+      <div className="hidden print:flex print:h-[54mm] print:shrink-0 print:grow-0 items-center justify-center rounded-lg border border-[#9E9689] bg-[#F5F2EA] text-sm font-semibold text-ink-muted">
         Carte du trajet non renseignée
       </div>
     );
@@ -152,7 +152,7 @@ export function StaticPrintMap({ step }: StaticPrintMapProps) {
   const endPx = endCoord ? project(endCoord) : null;
 
   return (
-    <div className="hidden print:flex print:h-[60mm] print:shrink-0 print:grow-0 flex-col overflow-hidden rounded-lg border border-[#9E9689] bg-[#E9E6DE]">
+    <div className="hidden print:flex print:h-[54mm] print:shrink-0 print:grow-0 flex-col overflow-hidden rounded-lg border border-[#9E9689] bg-[#E9E6DE]">
       <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#E9E6DE]">
         {/* Vraies tuiles OpenStreetMap positionnées en % exacts */}
         {tiles.map((t) => (

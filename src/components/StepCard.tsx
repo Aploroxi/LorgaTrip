@@ -40,12 +40,13 @@ function getPrintDescriptionFontSize(text: string): string {
   const trimmed = (text || '').trim();
   const newlines = (trimmed.match(/\n/g) || []).length;
   const effectiveLength = trimmed.length + newlines * 45;
-  if (effectiveLength <= 220) return '19px';
-  if (effectiveLength <= 340) return '17.5px';
-  if (effectiveLength <= 480) return '16px';
-  if (effectiveLength <= 650) return '14.5px';
-  if (effectiveLength <= 850) return '13px';
-  return '11.5px';
+  if (effectiveLength <= 190) return '18px';
+  if (effectiveLength <= 300) return '16px';
+  if (effectiveLength <= 430) return '14.5px';
+  if (effectiveLength <= 580) return '13px';
+  if (effectiveLength <= 760) return '11.5px';
+  if (effectiveLength <= 960) return '10.5px';
+  return '9.5px';
 }
 
 export function StepCard({
@@ -272,7 +273,7 @@ export function StepCard({
                   onBlur={() => void handleCalculateRoute(false)}
                   className="print:hidden min-h-[46px] w-full rounded-xl border-2 border-border-warm bg-white px-3 py-2 font-bold text-ink focus:border-forest focus:outline-none"
                 />
-                <div className="hidden print:block text-[17px] font-extrabold leading-tight text-ink print:line-clamp-2">
+                <div className="hidden print:block text-[15px] font-extrabold leading-tight text-ink break-words print:line-clamp-2">
                   {step.departureCity || '—'}
                 </div>
               </div>
@@ -300,7 +301,7 @@ export function StepCard({
                   onBlur={() => void handleCalculateRoute(false)}
                   className="print:hidden min-h-[46px] w-full rounded-xl border-2 border-border-warm bg-white px-3 py-2 font-bold text-ink focus:border-forest focus:outline-none"
                 />
-                <div className="hidden print:block text-[17px] font-extrabold leading-tight text-ink print:line-clamp-2">
+                <div className="hidden print:block text-[15px] font-extrabold leading-tight text-ink break-words print:line-clamp-2">
                   {step.arrivalAddress || '—'}
                 </div>
               </div>

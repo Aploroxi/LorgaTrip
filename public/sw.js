@@ -1,5 +1,5 @@
-const CACHE_NAME = 'lorgatrip-v1';
-const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = 'lorgatrip-v2';
+const APP_SHELL = ['./', './index.html', './manifest.webmanifest?v=2', './favicon.svg?v=2', './apple-touch-icon.png?v=2', './icon-192.png?v=2', './icon-512.png?v=2'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

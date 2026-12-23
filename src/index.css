@@ -122,10 +122,10 @@
 /* Orientation paysage A4 forcée au niveau racine (hors @media print) */
 @page {
   size: A4 landscape;
-  margin: 7mm;
+  margin: 6mm;
 }
 
-/* Feuille de style d'impression A4 PAYSAGE — 2 jours verticaux côte à côte par page, pleine hauteur */
+/* Feuille de style d'impression A4 PAYSAGE — 2 jours verticaux côte à côte par page, identique PC et iPhone */
 @media print {
   html,
   body {
@@ -138,6 +138,24 @@
 
   .print-hidden {
     display: none !important;
+  }
+
+  /* Chaque paire d'étapes forme une page dédiée (compatible Safari iOS AirPrint & Chrome/Edge) */
+  .print-page {
+    display: flex !important;
+    flex-direction: column !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: page !important;
+    page-break-after: always !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-page:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
   }
 
   .print-cover {
@@ -154,18 +172,20 @@
     page-break-inside: avoid;
   }
 
-  /* Flex-wrap multi-pages fiable dans l'aperçu PDF Chromium (évite "Aperçu indisponible") */
+  /* 2 jours côte à côte dans chaque page */
   .steps-print-grid {
     display: flex !important;
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
     gap: 5mm !important;
     align-items: stretch !important;
+    width: 100% !important;
   }
 
   .step-card {
     display: flex !important;
     flex-direction: column !important;
     width: calc(50% - 2.5mm) !important;
+    flex: 0 0 calc(50% - 2.5mm) !important;
     box-sizing: border-box !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
@@ -173,18 +193,17 @@
     background: #ffffff !important;
     box-shadow: none !important;
     margin: 0 !important;
-    padding: 10px 11px !important;
+    padding: 9px 10px !important;
     border-radius: 8px !important;
   }
 
-  /* Page 1 : titre + étapes 1 et 2 */
-  .steps-print-grid > .step-card:nth-child(-n + 2) {
-    height: 166mm !important;
+  /* Hauteurs calibrées pour tenir entièrement même avec les marges AirPrint iOS Safari */
+  .print-page-first .step-card {
+    height: 146mm !important;
   }
 
-  /* Pages 2+ : 2 étapes pleine hauteur */
-  .steps-print-grid > .step-card:nth-child(n + 3) {
-    height: 184mm !important;
+  .print-page:not(.print-page-first) .step-card {
+    height: 164mm !important;
   }
 
   /* 2 colonnes fidèles au croquis à l'intérieur de chaque demi-page */

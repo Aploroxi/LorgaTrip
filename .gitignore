@@ -6,8 +6,9 @@ dist/
 dist-ssr/
 *.tsbuildinfo
 
-# Local test location data (avoid accidentally publishing private history)
+# Local test location data & exported PDFs (avoid accidentally publishing private files)
 location-history.json
+*.pdf
 
 # Logs & OS files
 *.log

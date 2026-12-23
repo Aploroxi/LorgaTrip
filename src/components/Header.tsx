@@ -1,4 +1,5 @@
-import { ArrowLeft, Caravan, Plus } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
+import { CampervanIcon } from './CampervanIcon';
 
 interface HeaderProps {
   showBack: boolean;
@@ -32,7 +33,7 @@ export function Header({ showBack, onGoHome, onNewTrip }: HeaderProps) {
                 showBack ? 'hidden sm:flex' : ''
               }`}
             >
-              <Caravan className="h-5 w-5 sm:h-6 sm:w-6" />
+              <CampervanIcon className="h-6 w-6 sm:h-7 sm:w-7" />
             </span>
             <span className="whitespace-nowrap text-xl font-extrabold tracking-tight text-forest sm:text-2xl">
               LorgaTrip

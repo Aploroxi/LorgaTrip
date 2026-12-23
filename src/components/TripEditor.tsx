@@ -189,6 +189,16 @@ export function TripEditor({ trip, saveStatus, onChangeTrip, onNotify }: TripEdi
         : `Du ${formatShortDateFr(stats.startDate)} au ${formatShortDateFr(stats.endDate)}`
       : '';
 
+  // Regroupe les étapes par paires pour une pagination A4 paysage identique sur iPhone et PC
+  const stepPages: Array<Array<{ step: TripStep; index: number }>> = [];
+  for (let i = 0; i < trip.steps.length; i += 2) {
+    const pair = [{ step: trip.steps[i], index: i }];
+    if (i + 1 < trip.steps.length) {
+      pair.push({ step: trip.steps[i + 1], index: i + 1 });
+    }
+    stepPages.push(pair);
+  }
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-5 pb-16 sm:px-6 print:max-w-none print:p-0">
       {/* Barre d'actions claire (masquée à l'impression) */}
@@ -233,28 +243,7 @@ export function TripEditor({ trip, saveStatus, onChangeTrip, onNotify }: TripEdi
         </div>
       </div>
 
-      {/* En-tête de garde A4 paysage compact (visible uniquement à l'impression) */}
-      <div className="hidden print:block print-cover">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-[0.14em] text-forest">
-            LorgaTrip — Journal de bord
-          </span>
-          <h1 className="text-[24px] font-extrabold leading-tight text-ink">
-            {trip.title || 'Mon voyage'}
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-0.5 text-[16px] font-bold text-ink">
-          {dateRangeLabel && <span className="text-ink-muted">{dateRangeLabel}</span>}
-          <span>
-            {stats.stepCount} étape{stats.stepCount > 1 ? 's' : ''}
-          </span>
-          <span>{stats.totalKm} km</span>
-          {stats.totalMinutes > 0 && (
-            <span>{formatDurationFr(stats.totalMinutes)}</span>
-          )}
-        </div>
-      </div>
-
+      {/* En-tête de garde (masqué dans le flux écran, rendu dans la 1re page d'impression ci-dessous) */}
       {/* Grand champ éditable "Titre du Trip" (écran) */}
       <section className="print:hidden mb-6 rounded-2xl border-2 border-border-warm bg-white p-5 shadow-xs">
         <label
@@ -285,20 +274,52 @@ export function TripEditor({ trip, saveStatus, onChangeTrip, onNotify }: TripEdi
         </div>
       </section>
 
-      {/* Liste des étapes (2 colonnes en impression A4 paysage) */}
-      <div className="steps-print-grid space-y-6 print:space-y-0">
-        {trip.steps.map((step, index) => (
-          <StepCard
-            key={step.id}
-            step={step}
-            index={index}
-            totalSteps={trip.steps.length}
-            onUpdate={handleUpdateStep}
-            onMoveUp={() => handleMoveStep(index, -1)}
-            onMoveDown={() => handleMoveStep(index, 1)}
-            onDelete={() => setStepToDelete(step)}
-            onOpenGoogleImport={() => setGoogleModalOpen(true)}
-          />
+      {/* Liste des étapes groupées par paires de 2 pour l'impression A4 paysage */}
+      <div className="space-y-6 print:space-y-0">
+        {stepPages.map((pair, pageIdx) => (
+          <div
+            key={`page-${pageIdx}`}
+            className={`print-page ${pageIdx === 0 ? 'print-page-first' : ''} contents`}
+          >
+            {pageIdx === 0 && (
+              <div className="hidden print:block print-cover">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-[0.14em] text-forest">
+                    LorgaTrip — Journal de bord
+                  </span>
+                  <h1 className="text-[22px] font-extrabold leading-tight text-ink">
+                    {trip.title || 'Mon voyage'}
+                  </h1>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-0.5 text-[15px] font-bold text-ink">
+                  {dateRangeLabel && <span className="text-ink-muted">{dateRangeLabel}</span>}
+                  <span>
+                    {stats.stepCount} étape{stats.stepCount > 1 ? 's' : ''}
+                  </span>
+                  <span>{stats.totalKm} km</span>
+                  {stats.totalMinutes > 0 && (
+                    <span>{formatDurationFr(stats.totalMinutes)}</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="steps-print-grid space-y-6 print:space-y-0">
+              {pair.map(({ step, index }) => (
+                <StepCard
+                  key={step.id}
+                  step={step}
+                  index={index}
+                  totalSteps={trip.steps.length}
+                  onUpdate={handleUpdateStep}
+                  onMoveUp={() => handleMoveStep(index, -1)}
+                  onMoveDown={() => handleMoveStep(index, 1)}
+                  onDelete={() => setStepToDelete(step)}
+                  onOpenGoogleImport={() => setGoogleModalOpen(true)}
+                />
+              ))}
+            </div>
+          </div>
         ))}
       </div>
 

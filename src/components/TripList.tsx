@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import {
   BookOpen,
   Calendar,
-  Caravan,
   Download,
   FolderUp,
   Plus,
@@ -10,6 +9,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { CampervanIcon } from './CampervanIcon';
 import type { Trip } from '../types';
 import { exportAllTrips, exportSingleTrip, parseImportFile } from '../utils/exportImport';
 import { formatShortDateFr, getTripStats } from '../utils/format';
@@ -82,7 +82,7 @@ export function TripList({
       {trips.length === 0 ? (
         <section className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border-warm bg-white px-6 py-12 text-center shadow-xs">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-forest/10 text-forest">
-            <Caravan className="h-9 w-9" />
+            <CampervanIcon className="h-10 w-10" />
           </div>
           <h2 className="text-2xl font-extrabold text-ink">Aucun voyage pour le moment</h2>
           <p className="mt-2 max-w-md text-base text-ink-muted">
@@ -131,7 +131,7 @@ export function TripList({
                   />
                 ) : (
                   <div className="flex h-28 items-center justify-center border-b border-border-warm bg-cream text-forest/70">
-                    <Caravan className="h-12 w-12" />
+                    <CampervanIcon className="h-14 w-14" />
                   </div>
                 )}
 
