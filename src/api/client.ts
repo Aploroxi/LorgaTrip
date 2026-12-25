@@ -169,19 +169,6 @@ export async function bulkUploadTrips(
   return data.count;
 }
 
-export async function createPrintToken(tripId: string): Promise<string> {
-  const data = await apiFetch<{ token: string }>(
-    `/api/trips/${encodeURIComponent(tripId)}/print-token`,
-    { method: 'POST' }
-  );
-  return data.token;
-}
-
-export async function fetchTripByPrintToken(token: string): Promise<Trip> {
-  const data = await apiFetch<{ trip: Trip }>(`/api/print/${encodeURIComponent(token)}`);
-  return data.trip;
-}
-
 // ---------- OwnTracks ----------
 export async function fetchOwnTracksDays(): Promise<{
   days: ParsedGoogleDay[];

@@ -12,7 +12,6 @@ import {
 import { AdminPanel } from './components/AdminPanel';
 import { AuthScreen } from './components/AuthScreen';
 import { Header } from './components/Header';
-import { PrintTripView } from './components/PrintTripView';
 import { TripEditor } from './components/TripEditor';
 import { TripList } from './components/TripList';
 import {
@@ -26,19 +25,6 @@ import { createEmptyTrip } from './utils/format';
 import { createSampleTrip } from './utils/sampleTrip';
 
 export default function App() {
-  const printToken =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('printToken')
-      : null;
-
-  if (printToken) {
-    return <PrintTripView token={printToken} />;
-  }
-
-  return <AuthenticatedApp />;
-}
-
-function AuthenticatedApp() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [trips, setTrips] = useState<Trip[]>([]);

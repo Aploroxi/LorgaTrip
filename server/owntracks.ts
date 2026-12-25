@@ -80,6 +80,75 @@ function downsample<T>(items: T[], maxItems: number): T[] {
   return result;
 }
 
+function perpendicularDistanceMeters(
+  point: LatLngPoint,
+  lineStart: LatLngPoint,
+  lineEnd: LatLngPoint
+): number {
+  const refLatRad = (((lineStart.lat + lineEnd.lat) / 2) * Math.PI) / 180;
+  const metersPerDegLat = 111_320;
+  const metersPerDegLng = 111_320 * Math.cos(refLatRad);
+
+  const px = (point.lng - lineStart.lng) * metersPerDegLng;
+  const py = (point.lat - lineStart.lat) * metersPerDegLat;
+  const dx = (lineEnd.lng - lineStart.lng) * metersPerDegLng;
+  const dy = (lineEnd.lat - lineStart.lat) * metersPerDegLat;
+
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px, py);
+
+  const t = Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq));
+  const projX = t * dx;
+  const projY = t * dy;
+  return Math.hypot(px - projX, py - projY);
+}
+
+/**
+ * Simplification Douglas-Peucker (itérative pour éviter tout dépassement de pile sur 10h+ de trajet).
+ * Supprime les points superflus sur les lignes droites tout en conservant fidèlement les virages.
+ */
+function simplifyDouglasPeucker(
+  points: LatLngPoint[],
+  toleranceMeters: number
+): LatLngPoint[] {
+  if (points.length <= 2) return points;
+
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+
+  const stack: Array<[number, number]> = [[0, points.length - 1]];
+  while (stack.length > 0) {
+    const [start, end] = stack.pop()!;
+    if (end - start <= 1) continue;
+
+    let maxDist = -1;
+    let index = -1;
+    const pStart = points[start];
+    const pEnd = points[end];
+
+    for (let i = start + 1; i < end; i++) {
+      const dist = perpendicularDistanceMeters(points[i], pStart, pEnd);
+      if (dist > maxDist) {
+        maxDist = dist;
+        index = i;
+      }
+    }
+
+    if (maxDist > toleranceMeters && index !== -1) {
+      keep[index] = 1;
+      stack.push([start, index]);
+      stack.push([index, end]);
+    }
+  }
+
+  const result: LatLngPoint[] = [];
+  for (let i = 0; i < points.length; i++) {
+    if (keep[i]) result.push(points[i]);
+  }
+  return result;
+}
+
 export function buildOwnTracksConfig(
   origin: string,
   token: string,
@@ -196,14 +265,18 @@ export function buildOwnTracksDays(rows: OwnTracksPointRow[]): ParsedDayDto[] {
     }
 
     const totalPoints = filtered.map((p) => ({ lat: p.lat, lng: p.lng }));
-    const simplifiedPoints = downsample(totalPoints, 500);
-    const maxPtsPerSeg = Math.max(40, Math.floor(500 / Math.max(1, rawSegments.length)));
-    const segments: RouteSegment[] = rawSegments.map((seg) => ({
-      mode: seg.mode,
-      points: downsample(seg.points, maxPtsPerSeg),
-      distanceKm: Math.round(seg.distanceKm * 10) / 10,
-      durationMinutes: Math.round(seg.durationMs / 60_000),
-    }));
+    const dpPoints = simplifyDouglasPeucker(totalPoints, 15);
+    const simplifiedPoints = dpPoints.length > 2500 ? downsample(dpPoints, 2500) : dpPoints;
+    const maxPtsPerSeg = Math.max(150, Math.floor(2500 / Math.max(1, rawSegments.length)));
+    const segments: RouteSegment[] = rawSegments.map((seg) => {
+      const dpSeg = simplifyDouglasPeucker(seg.points, 15);
+      return {
+        mode: seg.mode,
+        points: dpSeg.length > maxPtsPerSeg ? downsample(dpSeg, maxPtsPerSeg) : dpSeg,
+        distanceKm: Math.round(seg.distanceKm * 10) / 10,
+        durationMinutes: Math.round(seg.durationMs / 60_000),
+      };
+    });
 
     const startPoint = totalPoints[0];
     const endPoint = totalPoints[totalPoints.length - 1];

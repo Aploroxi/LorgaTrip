@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  HelpCircle,
   Loader2,
   MapPin,
   RefreshCw,
@@ -51,6 +52,7 @@ export function OwnTracksImportModal({
   const [totalPoints, setTotalPoints] = useState(0);
   const [config, setConfig] = useState<OwnTracksConfig | null>(null);
   const [showShortDays, setShowShortDays] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set());
 
   const existingByDate = useMemo(() => {
@@ -72,6 +74,8 @@ export function OwnTracksImportModal({
       setDays(daysRes.days);
       setTotalPoints(daysRes.totalPoints);
       setConfig(cfg);
+      // Tuto ouvert uniquement s'il n'y a encore aucun trajet reçu
+      setShowGuide(daysRes.days.length === 0);
 
       // Ne pré-coche QUE les journées qui correspondent à une étape vierge (jamais celles déjà importées)
       const autoMatches = daysRes.days
@@ -173,7 +177,7 @@ export function OwnTracksImportModal({
               <span>Trajets automatiques (OwnTracks)</span>
             </h2>
             <p className="mt-1 text-sm text-ink-muted">
-              Les trajets enregistrés automatiquement en arrière-plan par l’iPhone arrivent ici sans aucune manipulation.
+              Sélectionnez les journées enregistrées automatiquement par votre iPhone.
             </p>
           </div>
           <button
@@ -186,7 +190,7 @@ export function OwnTracksImportModal({
           </button>
         </div>
 
-        {/* Contenu défilant */}
+        {/* Contenu défilant : Boutons & journées EN HAUT, tuto EN DESSOUS */}
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
           {error && (
             <div className="rounded-xl border-2 border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
@@ -194,48 +198,9 @@ export function OwnTracksImportModal({
             </div>
           )}
 
-          {/* Installation 1 seule fois */}
-          <section className="rounded-2xl border-2 border-border-warm bg-cream/60 p-4">
-            <h3 className="font-extrabold text-ink">
-              Configuration automatique haute précision (1 seule fois)
-            </h3>
-            <ol className="mt-2.5 list-decimal space-y-1.5 pl-5 text-sm text-ink-muted">
-              <li>
-                <strong className="text-ink">Réglages iPhone → OwnTracks</strong> : mettez <strong className="text-ink">Position → Toujours</strong> avec <strong className="text-ink">Position exacte</strong> activée, et activez <strong className="text-ink">Actualiser en arrière-plan</strong>.
-              </li>
-              <li>
-                <strong className="text-ink">Méthode rapide (fichier .otrc haute précision)</strong> : dans OwnTracks (<strong className="text-ink">ⓘ → Settings</strong>), activez <em>Allow external configuration</em> puis ouvrez le fichier <strong className="text-ink">Config (.otrc)</strong> ci-dessous. Il règle tout seul le mode <strong className="text-ink">Move (||&gt;)</strong>, 1 point tous les <strong className="text-ink">15 m / 10 s</strong>.
-              </li>
-              <li>
-                <strong className="text-ink">Ou manuellement par URL</strong> : cliquez <strong className="text-ink">Copier l’URL</strong>, passez <strong className="text-ink">Mode</strong> sur <strong className="text-ink">HTTP</strong>, collez l’URL, activez l’icône <strong className="text-ink">Move (||&gt;)</strong> en haut à droite sur la carte, et réglez <em>locatorDisplacement</em> = <strong className="text-ink">15</strong> et <em>locatorInterval</em> = <strong className="text-ink">10</strong>. Ne fermez pas OwnTracks en la balayant vers le haut.
-              </li>
-            </ol>
-
-            <div className="mt-4 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                disabled={!config}
-                onClick={() => {
-                  if (!config) return;
-                  downloadOwnTracksConfigFile(config, displayName);
-                  onNotify('Fichier .otrc haute précision téléchargé ! Activez "Allow external configuration" dans OwnTracks avant de l’ouvrir.');
-                }}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-forest px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-forest-dark disabled:opacity-50"
-              >
-                <Download className="h-4 w-4" />
-                <span>Config (.otrc)</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!config}
-                onClick={() => void handleCopyUrl()}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border-2 border-border-warm bg-white px-4 py-2 text-sm font-bold text-ink hover:bg-sand disabled:opacity-50"
-              >
-                <Copy className="h-4 w-4" />
-                <span>Copier l’URL</span>
-              </button>
-
+          {/* Barre d'actions rapide en haut */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void loadData()}
@@ -245,10 +210,30 @@ export function OwnTracksImportModal({
                 <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
                 <span>Actualiser</span>
               </button>
-            </div>
-          </section>
 
-          {/* Liste des journées */}
+              {pendingMatchCount > 0 && (
+                <button
+                  type="button"
+                  onClick={selectPendingMatches}
+                  className="inline-flex min-h-[46px] items-center rounded-xl border-2 border-forest bg-forest/5 px-3.5 py-2 text-sm font-bold text-forest hover:bg-forest/15"
+                >
+                  Associer aux {pendingMatchCount} date{pendingMatchCount > 1 ? 's' : ''} du trip
+                </button>
+              )}
+            </div>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-muted">
+              <input
+                type="checkbox"
+                checked={showShortDays}
+                onChange={(e) => setShowShortDays(e.target.checked)}
+                className="h-5 w-5 accent-forest"
+              />
+              <span>Afficher aussi &lt; 1 km</span>
+            </label>
+          </div>
+
+          {/* Liste des journées reçues */}
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-8 font-semibold text-forest">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -267,28 +252,6 @@ export function OwnTracksImportModal({
                 <h3 className="text-lg font-extrabold text-ink">
                   {days.length} journée{days.length > 1 ? 's' : ''} ({totalPoints} pts GPS)
                 </h3>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  {pendingMatchCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={selectPendingMatches}
-                      className="rounded-lg border-2 border-forest bg-white px-3 py-1.5 text-sm font-bold text-forest hover:bg-cream"
-                    >
-                      Associer aux {pendingMatchCount} date{pendingMatchCount > 1 ? 's' : ''} du trip
-                    </button>
-                  )}
-
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-muted">
-                    <input
-                      type="checkbox"
-                      checked={showShortDays}
-                      onChange={(e) => setShowShortDays(e.target.checked)}
-                      className="h-5 w-5 accent-forest"
-                    />
-                    <span>Afficher aussi &lt; 1 km</span>
-                  </label>
-                </div>
               </div>
 
               <p className="flex items-center gap-1.5 text-xs font-semibold text-forest">
@@ -298,7 +261,7 @@ export function OwnTracksImportModal({
                 </span>
               </p>
 
-              <div className="max-h-[280px] space-y-2 overflow-y-auto pr-1">
+              <div className="max-h-[320px] space-y-2 overflow-y-auto pr-1">
                 {visibleDays.length === 0 ? (
                   <p className="rounded-xl border border-border-warm bg-cream p-4 text-center text-ink-muted">
                     Aucun trajet d’au moins 1 km. Cochez « Afficher aussi &lt; 1 km » pour tout voir.
@@ -362,6 +325,65 @@ export function OwnTracksImportModal({
               </div>
             </section>
           )}
+
+          {/* Section Configuration / Tuto EN DESSOUS (repliable) */}
+          <section className="rounded-2xl border-2 border-border-warm bg-cream/60 p-4">
+            <button
+              type="button"
+              onClick={() => setShowGuide((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left font-extrabold text-ink"
+            >
+              <span className="inline-flex items-center gap-2">
+                <HelpCircle className="h-5 w-5 text-forest" />
+                <span>Configuration OwnTracks (1 seule fois)</span>
+              </span>
+              <span className="text-sm font-bold text-forest underline">
+                {showGuide ? 'Masquer' : 'Afficher'}
+              </span>
+            </button>
+
+            {showGuide && (
+              <div className="mt-3 space-y-4">
+                <ol className="list-decimal space-y-1.5 pl-5 text-sm text-ink-muted">
+                  <li>
+                    <strong className="text-ink">Réglages iPhone → OwnTracks</strong> : mettez <strong className="text-ink">Position → Toujours</strong> avec <strong className="text-ink">Position exacte</strong> activée, et activez <strong className="text-ink">Actualiser en arrière-plan</strong>.
+                  </li>
+                  <li>
+                    <strong className="text-ink">Méthode rapide (fichier .otrc haute précision)</strong> : dans OwnTracks (<strong className="text-ink">ⓘ → Settings</strong>), activez <em>Allow external configuration</em> puis ouvrez le fichier <strong className="text-ink">Config (.otrc)</strong> ci-dessous. Il règle tout seul le mode <strong className="text-ink">Move (||&gt;)</strong>, 1 point tous les <strong className="text-ink">15 m / 10 s</strong>.
+                  </li>
+                  <li>
+                    <strong className="text-ink">Ou manuellement par URL</strong> : cliquez <strong className="text-ink">Copier l’URL</strong>, passez <strong className="text-ink">Mode</strong> sur <strong className="text-ink">HTTP</strong>, collez l’URL, activez l’icône <strong className="text-ink">Move (||&gt;)</strong> en haut à droite sur la carte, et réglez <em>locatorDisplacement</em> = <strong className="text-ink">15</strong> et <em>locatorInterval</em> = <strong className="text-ink">10</strong>. Ne fermez pas OwnTracks en la balayant vers le haut.
+                  </li>
+                </ol>
+
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!config}
+                    onClick={() => {
+                      if (!config) return;
+                      downloadOwnTracksConfigFile(config, displayName);
+                      onNotify('Fichier .otrc haute précision téléchargé ! Activez "Allow external configuration" dans OwnTracks avant de l’ouvrir.');
+                    }}
+                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-forest px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-forest-dark disabled:opacity-50"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>Config (.otrc)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!config}
+                    onClick={() => void handleCopyUrl()}
+                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border-2 border-border-warm bg-white px-4 py-2 text-sm font-bold text-ink hover:bg-sand disabled:opacity-50"
+                  >
+                    <Copy className="h-4 w-4" />
+                    <span>Copier l’URL</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Pied de page */}
