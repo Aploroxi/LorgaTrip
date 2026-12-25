@@ -17,6 +17,9 @@ import { ConfirmDialog } from './ConfirmDialog';
 
 interface TripListProps {
   trips: Trip[];
+  localTripsCount?: number;
+  migratingLocal?: boolean;
+  onMigrateLocalTrips?: () => void;
   onOpenTrip: (id: string) => void;
   onNewTrip: () => void;
   onLoadSampleTrip: () => void;
@@ -28,6 +31,9 @@ interface TripListProps {
 
 export function TripList({
   trips,
+  localTripsCount = 0,
+  migratingLocal = false,
+  onMigrateLocalTrips,
   onOpenTrip,
   onNewTrip,
   onLoadSampleTrip,
@@ -68,9 +74,35 @@ export function TripList({
           Mes carnets de voyage
         </h1>
         <p className="mt-1.5 text-base text-ink-muted">
-          Retrouvez ici tous vos trajets, photos et souvenirs en camping-car, enregistrés en toute sécurité sur votre appareil.
+          Retrouvez ici tous vos trajets, photos et souvenirs en camping-car, synchronisés sur tous vos appareils.
         </p>
       </section>
+
+      {localTripsCount > 0 && onMigrateLocalTrips && (
+        <section className="flex flex-col gap-3 rounded-2xl border-2 border-forest bg-forest/5 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-extrabold text-ink">
+              Voyages locaux détectés sur cet appareil
+            </h2>
+            <p className="mt-0.5 text-sm text-ink-muted">
+              Nous avons trouvé {localTripsCount} ancien{localTripsCount > 1 ? 's' : ''} voyage{localTripsCount > 1 ? 's' : ''} enregistré{localTripsCount > 1 ? 's' : ''} sur cet appareil.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={migratingLocal}
+            onClick={onMigrateLocalTrips}
+            className="inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-xl bg-forest px-5 py-2.5 font-bold text-white shadow-xs transition hover:bg-forest-dark disabled:opacity-60"
+          >
+            <FolderUp className="h-5 w-5" />
+            <span>
+              {migratingLocal
+                ? 'Importation…'
+                : `Importer mes ${localTripsCount} voyage${localTripsCount > 1 ? 's' : ''} locaux sur mon compte`}
+            </span>
+          </button>
+        </section>
+      )}
 
       {error && (
         <div className="rounded-xl border-2 border-red-200 bg-red-50 px-4 py-3 font-semibold text-red-700">

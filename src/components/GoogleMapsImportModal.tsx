@@ -22,8 +22,8 @@ interface GoogleMapsImportModalProps {
 const GUIDE_STEPS = [
   {
     number: '1',
-    title: 'Ouvrez les Réglages de votre iPhone',
-    detail: 'Descendez jusqu’à « Apps » (ou directement dans la liste) puis touchez « Google Maps » — ou ouvrez l’appli Google Maps et touchez votre photo en haut à droite.',
+    title: 'Ouvrez l’application Google Maps',
+    detail: 'Ouvrez Google Maps sur votre iPhone puis touchez votre photo (ou votre initiale) tout en haut à droite.',
   },
   {
     number: '2',

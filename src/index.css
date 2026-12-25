@@ -132,8 +132,21 @@
     font-size: 14px !important;
     background: #ffffff !important;
     color: #1a2024 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+
+  #root,
+  .app-shell {
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
   }
 
   .print-hidden {
@@ -189,6 +202,7 @@
     box-sizing: border-box !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+    overflow: hidden !important;
     border: 1.5px solid #9e9689 !important;
     background: #ffffff !important;
     box-shadow: none !important;
@@ -212,15 +226,15 @@
 
   /* 2. iPhone / iPad (Safari AirPrint) : calibré sur la hauteur imprimable réelle d'iOS */
   html.platform-ios .print-page-first .step-card {
-    height: 135mm !important;
+    height: 122mm !important;
   }
 
   html.platform-ios .print-page:not(.print-page-first) .step-card {
-    height: 155mm !important;
+    height: 138mm !important;
   }
 
   html.platform-ios .static-print-map {
-    height: 50mm !important;
+    height: 44mm !important;
   }
 
   /* 2 colonnes fidèles au croquis à l'intérieur de chaque demi-page */

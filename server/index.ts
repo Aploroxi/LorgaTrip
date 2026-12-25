@@ -1,0 +1,626 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cookieParser from 'cookie-parser';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import {
+  clearSessionCookie,
+  createSession,
+  deleteExpiredSessions,
+  deleteSession,
+  generateToken,
+  hashPassword,
+  normalizeIdentifier,
+  requireAdmin,
+  requireAuth,
+  setSessionCookie,
+  verifyPassword,
+} from './auth.js';
+import { initDb, pool } from './db.js';
+import {
+  buildOwnTracksConfig,
+  buildOwnTracksDays,
+  toParisDateStr,
+  type OwnTracksPointRow,
+} from './owntracks.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3001;
+
+app.set('trust proxy', 1);
+app.use(cookieParser());
+app.use(express.json({ limit: '25mb' }));
+
+function getRequestOrigin(req: Request): string {
+  const protoHeader = req.get('x-forwarded-proto');
+  const proto = protoHeader ? protoHeader.split(',')[0].trim() : req.protocol || 'https';
+  const hostHeader = req.get('x-forwarded-host') || req.get('host') || `localhost:${PORT}`;
+  const host = hostHeader.split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+
+function getParamId(req: Request): string {
+  const val = req.params.id;
+  return Array.isArray(val) ? val[0] : val;
+}
+
+// ---------- Health ----------
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true });
+});
+
+// ---------- Auth ----------
+app.post('/api/auth/check-identifier', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const raw = typeof req.body?.identifier === 'string' ? req.body.identifier : '';
+    const identifier = normalizeIdentifier(raw);
+    if (!identifier) {
+      res.status(400).json({ error: 'Veuillez saisir votre identifiant.' });
+      return;
+    }
+
+    const result = await pool.query<{
+      display_name: string;
+      password_hash: string | null;
+    }>('SELECT display_name, password_hash FROM users WHERE identifier = $1', [identifier]);
+
+    const user = result.rows[0];
+    if (!user) {
+      res.json({ status: 'unknown' });
+      return;
+    }
+
+    if (!user.password_hash) {
+      res.json({ status: 'needs_password', displayName: user.display_name });
+      return;
+    }
+
+    res.json({ status: 'has_password', displayName: user.display_name });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/auth/setup-password', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rawIdentifier = typeof req.body?.identifier === 'string' ? req.body.identifier : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const identifier = normalizeIdentifier(rawIdentifier);
+
+    if (!identifier) {
+      res.status(400).json({ error: 'Identifiant manquant.' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
+      return;
+    }
+
+    const result = await pool.query<{
+      id: string;
+      identifier: string;
+      display_name: string;
+      role: string;
+      password_hash: string | null;
+      owntracks_token: string;
+    }>(
+      `SELECT id, identifier, display_name, role, password_hash, owntracks_token
+       FROM users WHERE identifier = $1`,
+      [identifier]
+    );
+
+    const user = result.rows[0];
+    if (!user) {
+      res.status(404).json({ error: 'Compte introuvable.' });
+      return;
+    }
+    if (user.password_hash !== null) {
+      res.status(409).json({
+        error: 'Un mot de passe est déjà défini pour ce compte. Veuillez vous connecter.',
+      });
+      return;
+    }
+
+    const passwordHash = hashPassword(password);
+    await pool.query(
+      'UPDATE users SET password_hash = $1, last_login_at = NOW() WHERE id = $2',
+      [passwordHash, user.id]
+    );
+
+    const token = await createSession(user.id);
+    setSessionCookie(res, token);
+
+    res.json({
+      user: {
+        id: user.id,
+        identifier: user.identifier,
+        displayName: user.display_name,
+        role: user.role === 'admin' ? 'admin' : 'user',
+        owntracksToken: user.owntracks_token,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/auth/login', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rawIdentifier = typeof req.body?.identifier === 'string' ? req.body.identifier : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const identifier = normalizeIdentifier(rawIdentifier);
+
+    if (!identifier || !password) {
+      res.status(400).json({ error: 'Veuillez renseigner votre identifiant et votre mot de passe.' });
+      return;
+    }
+
+    const result = await pool.query<{
+      id: string;
+      identifier: string;
+      display_name: string;
+      role: string;
+      password_hash: string | null;
+      owntracks_token: string;
+    }>(
+      `SELECT id, identifier, display_name, role, password_hash, owntracks_token
+       FROM users WHERE identifier = $1`,
+      [identifier]
+    );
+
+    const user = result.rows[0];
+    if (!user || !user.password_hash) {
+      res.status(401).json({ error: 'Identifiant ou mot de passe incorrect.' });
+      return;
+    }
+
+    if (!verifyPassword(password, user.password_hash)) {
+      res.status(401).json({ error: 'Identifiant ou mot de passe incorrect.' });
+      return;
+    }
+
+    await pool.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
+    const token = await createSession(user.id);
+    setSessionCookie(res, token);
+
+    res.json({
+      user: {
+        id: user.id,
+        identifier: user.identifier,
+        displayName: user.display_name,
+        role: user.role === 'admin' ? 'admin' : 'user',
+        owntracksToken: user.owntracks_token,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/auth/logout', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const token = req.cookies?.lorgatrip_session;
+    if (typeof token === 'string' && token) {
+      await deleteSession(token);
+    }
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/auth/me', requireAuth, (req: Request, res: Response) => {
+  res.json({ user: req.user });
+});
+
+// ---------- Admin ----------
+app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await pool.query<{
+      id: string;
+      identifier: string;
+      display_name: string;
+      role: string;
+      password_hash: string | null;
+      owntracks_token: string;
+      created_at: Date;
+      last_login_at: Date | null;
+      trip_count: string;
+      owntracks_point_count: string;
+    }>(`
+      SELECT
+        u.id,
+        u.identifier,
+        u.display_name,
+        u.role,
+        u.password_hash,
+        u.owntracks_token,
+        u.created_at,
+        u.last_login_at,
+        (SELECT COUNT(*) FROM trips t WHERE t.user_id = u.id) AS trip_count,
+        (SELECT COUNT(*) FROM owntracks_points p WHERE p.user_id = u.id) AS owntracks_point_count
+      FROM users u
+      ORDER BY u.role DESC, u.created_at ASC
+    `);
+
+    const users = result.rows.map((u) => ({
+      id: u.id,
+      identifier: u.identifier,
+      displayName: u.display_name,
+      role: u.role === 'admin' ? 'admin' : 'user',
+      hasPassword: u.password_hash !== null,
+      owntracksToken: u.owntracks_token,
+      tripCount: Number(u.trip_count) || 0,
+      owntracksPointCount: Number(u.owntracks_point_count) || 0,
+      createdAt: u.created_at.toISOString(),
+      lastLoginAt: u.last_login_at ? u.last_login_at.toISOString() : null,
+    }));
+
+    res.json({ users });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/users', requireAuth, requireAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rawIdentifier = typeof req.body?.identifier === 'string' ? req.body.identifier : '';
+    const rawDisplayName = typeof req.body?.displayName === 'string' ? req.body.displayName : '';
+    const identifier = normalizeIdentifier(rawIdentifier);
+    const displayName = rawDisplayName.trim() || rawIdentifier.trim();
+
+    if (!identifier || identifier.length < 2) {
+      res.status(400).json({ error: 'Identifiant invalide (au moins 2 caractères).' });
+      return;
+    }
+
+    const existing = await pool.query('SELECT id FROM users WHERE identifier = $1', [identifier]);
+    if (existing.rows.length > 0) {
+      res.status(409).json({ error: 'Un compte avec cet identifiant existe déjà.' });
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    const owntracksToken = generateToken(24);
+    const result = await pool.query<{
+      id: string;
+      identifier: string;
+      display_name: string;
+      role: string;
+      owntracks_token: string;
+      created_at: Date;
+    }>(
+      `INSERT INTO users (id, identifier, display_name, role, password_hash, owntracks_token)
+       VALUES ($1, $2, $3, 'user', NULL, $4)
+       RETURNING id, identifier, display_name, role, owntracks_token, created_at`,
+      [id, identifier, displayName, owntracksToken]
+    );
+
+    const u = result.rows[0];
+    res.status(201).json({
+      user: {
+        id: u.id,
+        identifier: u.identifier,
+        displayName: u.display_name,
+        role: 'user',
+        hasPassword: false,
+        owntracksToken: u.owntracks_token,
+        tripCount: 0,
+        owntracksPointCount: 0,
+        createdAt: u.created_at.toISOString(),
+        lastLoginAt: null,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post(
+  '/api/admin/users/:id/reset-password',
+  requireAuth,
+  requireAdmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const targetId = getParamId(req);
+      const result = await pool.query('UPDATE users SET password_hash = NULL WHERE id = $1 RETURNING id', [
+        targetId,
+      ]);
+      if (result.rows.length === 0) {
+        res.status(404).json({ error: 'Compte introuvable.' });
+        return;
+      }
+      await pool.query('DELETE FROM sessions WHERE user_id = $1', [targetId]);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.delete(
+  '/api/admin/users/:id',
+  requireAuth,
+  requireAdmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const targetId = getParamId(req);
+      if (targetId === req.user?.id) {
+        res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte administrateur.' });
+        return;
+      }
+      const result = await pool.query('DELETE FROM users WHERE id = $1 RETURNING id', [targetId]);
+      if (result.rows.length === 0) {
+        res.status(404).json({ error: 'Compte introuvable.' });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.get(
+  '/api/admin/users/:id/owntracks-config',
+  requireAuth,
+  requireAdmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const targetId = getParamId(req);
+      const result = await pool.query<{ display_name: string; owntracks_token: string }>(
+        'SELECT display_name, owntracks_token FROM users WHERE id = $1',
+        [targetId]
+      );
+      const user = result.rows[0];
+      if (!user) {
+        res.status(404).json({ error: 'Compte introuvable.' });
+        return;
+      }
+      const origin = getRequestOrigin(req);
+      res.json(buildOwnTracksConfig(origin, user.owntracks_token, user.display_name));
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ---------- Trips ----------
+app.get('/api/trips', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await pool.query<{ data: Record<string, unknown> }>(
+      'SELECT data FROM trips WHERE user_id = $1 ORDER BY updated_at DESC',
+      [req.user!.id]
+    );
+    res.json({ trips: result.rows.map((r) => r.data) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put('/api/trips/:id', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const tripId = getParamId(req);
+    const body = req.body;
+    if (!body || typeof body !== 'object' || body.id !== tripId) {
+      res.status(400).json({ error: 'Données de voyage invalides.' });
+      return;
+    }
+
+    const existing = await pool.query<{ user_id: string }>('SELECT user_id FROM trips WHERE id = $1', [
+      tripId,
+    ]);
+    if (existing.rows.length > 0 && existing.rows[0].user_id !== req.user!.id) {
+      res.status(403).json({ error: 'Ce voyage appartient à un autre compte.' });
+      return;
+    }
+
+    const title = typeof body.title === 'string' ? body.title : '';
+    const nowIso = new Date().toISOString();
+    const createdAt = typeof body.createdAt === 'string' ? body.createdAt : nowIso;
+    const updatedAt = typeof body.updatedAt === 'string' ? body.updatedAt : nowIso;
+
+    await pool.query(
+      `INSERT INTO trips (id, user_id, title, data, created_at, updated_at)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+       ON CONFLICT (id) DO UPDATE SET
+         title = EXCLUDED.title,
+         data = EXCLUDED.data,
+         updated_at = EXCLUDED.updated_at
+       WHERE trips.user_id = EXCLUDED.user_id`,
+      [tripId, req.user!.id, title, JSON.stringify(body), createdAt, updatedAt]
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/trips/:id', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const tripId = getParamId(req);
+    await pool.query('DELETE FROM trips WHERE id = $1 AND user_id = $2', [tripId, req.user!.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/trips/bulk', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+  const client = await pool.connect();
+  try {
+    const trips = Array.isArray(req.body?.trips) ? req.body.trips : null;
+    const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
+    if (!trips) {
+      res.status(400).json({ error: 'Liste de voyages invalide.' });
+      return;
+    }
+
+    await client.query('BEGIN');
+
+    if (mode === 'replace') {
+      await client.query('DELETE FROM trips WHERE user_id = $1', [req.user!.id]);
+    }
+
+    let imported = 0;
+    const nowIso = new Date().toISOString();
+    for (const rawTrip of trips) {
+      if (!rawTrip || typeof rawTrip !== 'object' || typeof rawTrip.id !== 'string') continue;
+
+      const existing = await client.query<{ user_id: string }>('SELECT user_id FROM trips WHERE id = $1', [
+        rawTrip.id,
+      ]);
+      // Si un ID entre en collision avec un autre compte, on lui attribue un nouvel ID
+      const tripId =
+        existing.rows.length > 0 && existing.rows[0].user_id !== req.user!.id
+          ? crypto.randomUUID()
+          : rawTrip.id;
+      const normalizedTrip = { ...rawTrip, id: tripId };
+      const title = typeof normalizedTrip.title === 'string' ? normalizedTrip.title : '';
+      const createdAt = typeof normalizedTrip.createdAt === 'string' ? normalizedTrip.createdAt : nowIso;
+      const updatedAt = typeof normalizedTrip.updatedAt === 'string' ? normalizedTrip.updatedAt : nowIso;
+
+      await client.query(
+        `INSERT INTO trips (id, user_id, title, data, created_at, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+         ON CONFLICT (id) DO UPDATE SET
+           title = EXCLUDED.title,
+           data = EXCLUDED.data,
+           updated_at = EXCLUDED.updated_at
+         WHERE trips.user_id = EXCLUDED.user_id`,
+        [tripId, req.user!.id, title, JSON.stringify(normalizedTrip), createdAt, updatedAt]
+      );
+      imported += 1;
+    }
+
+    await client.query('COMMIT');
+    res.json({ ok: true, count: imported });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+
+// ---------- OwnTracks ----------
+app.post('/api/owntracks/:token', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const token = Array.isArray(req.params.token) ? req.params.token[0] : req.params.token;
+    if (!token) {
+      res.status(200).json([]);
+      return;
+    }
+
+    const userResult = await pool.query<{ id: string }>(
+      'SELECT id FROM users WHERE owntracks_token = $1',
+      [token]
+    );
+    const user = userResult.rows[0];
+    if (!user) {
+      res.status(200).json([]);
+      return;
+    }
+
+    const body = req.body;
+    if (body && typeof body === 'object' && body._type === 'location') {
+      const lat = Number(body.lat);
+      const lng = Number(body.lon);
+      const acc = body.acc !== undefined ? Number(body.acc) : null;
+      const vel = body.vel !== undefined ? Number(body.vel) : null;
+      const batt = body.batt !== undefined ? Math.round(Number(body.batt)) : null;
+      const tid = typeof body.tid === 'string' ? body.tid.slice(0, 8) : null;
+      const tst = Number(body.tst);
+      const recordedAt =
+        Number.isFinite(tst) && tst > 0 ? new Date(tst * 1000) : new Date();
+
+      const validCoords =
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180;
+      const goodAccuracy = acc === null || !Number.isFinite(acc) || acc <= 300;
+
+      if (validCoords && goodAccuracy) {
+        const dateStr = toParisDateStr(recordedAt);
+        await pool.query(
+          `INSERT INTO owntracks_points (user_id, recorded_at, date_str, lat, lng, acc, vel, batt, tid)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [
+            user.id,
+            recordedAt.toISOString(),
+            dateStr,
+            lat,
+            lng,
+            acc !== null && Number.isFinite(acc) ? acc : null,
+            vel !== null && Number.isFinite(vel) ? vel : null,
+            batt !== null && Number.isFinite(batt) ? batt : null,
+            tid,
+          ]
+        );
+      }
+    }
+
+    res.status(200).json([]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/owntracks/days', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await pool.query<OwnTracksPointRow>(
+      `SELECT recorded_at, date_str, lat, lng, acc, vel, batt, tid
+       FROM owntracks_points
+       WHERE user_id = $1
+       ORDER BY recorded_at ASC`,
+      [req.user!.id]
+    );
+    const days = buildOwnTracksDays(result.rows);
+    res.json({ days, totalPoints: result.rows.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/owntracks/config', requireAuth, (req: Request, res: Response) => {
+  const origin = getRequestOrigin(req);
+  res.json(buildOwnTracksConfig(origin, req.user!.owntracksToken, req.user!.displayName));
+});
+
+// ---------- Erreurs API ----------
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'Route API introuvable.' });
+});
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('[LorgaTrip Server Error]', err);
+  res.status(500).json({ error: 'Erreur interne du serveur.' });
+});
+
+// ---------- Fichiers statiques + SPA fallback ----------
+const distDir = path.resolve(__dirname, '..', 'dist');
+app.use(express.static(distDir));
+app.get('/{*splat}', (_req: Request, res: Response) => {
+  res.sendFile(path.join(distDir, 'index.html'));
+});
+
+async function start(): Promise<void> {
+  await initDb();
+  await deleteExpiredSessions().catch(() => undefined);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[LorgaTrip] Serveur démarré sur http://localhost:${PORT}`);
+  });
+}
+
+start().catch((err) => {
+  console.error('[LorgaTrip] Échec du démarrage :', err);
+  process.exit(1);
+});

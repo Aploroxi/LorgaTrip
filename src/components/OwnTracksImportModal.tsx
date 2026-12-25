@@ -1,0 +1,349 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Copy,
+  Download,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  Satellite,
+  X,
+} from 'lucide-react';
+import {
+  downloadOwnTracksConfigFile,
+  fetchMyOwnTracksConfig,
+  fetchOwnTracksDays,
+  type OwnTracksConfig,
+} from '../api/client';
+import type { ParsedGoogleDay, TripStep } from '../types';
+import { formatDateFr, formatDurationFr } from '../utils/format';
+
+interface OwnTracksImportModalProps {
+  open: boolean;
+  displayName: string;
+  existingSteps: TripStep[];
+  onClose: () => void;
+  onApplyDays: (days: ParsedGoogleDay[]) => Promise<void>;
+  onNotify: (message: string) => void;
+}
+
+export function OwnTracksImportModal({
+  open,
+  displayName,
+  existingSteps,
+  onClose,
+  onApplyDays,
+  onNotify,
+}: OwnTracksImportModalProps) {
+  const [loading, setLoading] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [days, setDays] = useState<ParsedGoogleDay[]>([]);
+  const [totalPoints, setTotalPoints] = useState(0);
+  const [config, setConfig] = useState<OwnTracksConfig | null>(null);
+  const [showShortDays, setShowShortDays] = useState(false);
+  const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set());
+
+  const existingDateSet = useMemo(
+    () => new Set(existingSteps.map((s) => s.date)),
+    [existingSteps]
+  );
+
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [daysRes, cfg] = await Promise.all([
+        fetchOwnTracksDays(),
+        fetchMyOwnTracksConfig(),
+      ]);
+      setDays(daysRes.days);
+      setTotalPoints(daysRes.totalPoints);
+      setConfig(cfg);
+      const autoMatches = daysRes.days
+        .filter((d) => existingDateSet.has(d.date))
+        .map((d) => d.date);
+      setSelectedDates(new Set(autoMatches));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Impossible de récupérer les trajets automatiques.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open) {
+      void loadData();
+    }
+  }, [open]);
+
+  const visibleDays = useMemo(
+    () => (showShortDays ? days : days.filter((d) => d.distanceKm >= 1)),
+    [days, showShortDays]
+  );
+
+  const matchingCount = useMemo(
+    () => days.filter((d) => existingDateSet.has(d.date)).length,
+    [days, existingDateSet]
+  );
+
+  if (!open) return null;
+
+  const toggleDate = (date: string) => {
+    setSelectedDates((prev) => {
+      const next = new Set(prev);
+      if (next.has(date)) next.delete(date);
+      else next.add(date);
+      return next;
+    });
+  };
+
+  const selectMatching = () => {
+    setSelectedDates(new Set(days.filter((d) => existingDateSet.has(d.date)).map((d) => d.date)));
+  };
+
+  const handleApply = async () => {
+    const chosen = days.filter((d) => selectedDates.has(d.date));
+    if (chosen.length === 0) return;
+    setApplying(true);
+    try {
+      await onApplyDays(chosen);
+      onClose();
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleCopyUrl = async () => {
+    if (!config) return;
+    try {
+      await navigator.clipboard.writeText(config.url);
+      onNotify('URL OwnTracks copiée !');
+    } catch {
+      setError('Impossible de copier automatiquement.');
+    }
+  };
+
+  return (
+    <div
+      className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="owntracks-modal-title"
+    >
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border-2 border-border-warm bg-white shadow-2xl">
+        {/* En-tête */}
+        <div className="flex items-start justify-between gap-3 border-b border-border-warm bg-cream px-5 py-4">
+          <div>
+            <h2
+              id="owntracks-modal-title"
+              className="flex items-center gap-2 text-xl font-extrabold text-ink sm:text-2xl"
+            >
+              <Satellite className="h-6 w-6 text-forest" />
+              <span>Trajets automatiques (OwnTracks)</span>
+            </h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              Les trajets enregistrés automatiquement en arrière-plan par l’iPhone arrivent ici sans aucune manipulation.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-border-warm bg-white text-ink hover:bg-sand"
+            aria-label="Fermer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Contenu défilant */}
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          {error && (
+            <div className="rounded-xl border-2 border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+              {error}
+            </div>
+          )}
+
+          {/* Installation 1 seule fois */}
+          <section className="rounded-2xl border-2 border-border-warm bg-cream/60 p-4">
+            <h3 className="font-extrabold text-ink">
+              Configuration unique sur l’iPhone (une seule fois)
+            </h3>
+            <ol className="mt-2.5 list-decimal space-y-1.5 pl-5 text-sm text-ink-muted">
+              <li>
+                Installez l’application gratuite <strong className="text-ink">OwnTracks</strong> depuis l’App Store.
+              </li>
+              <li>
+                Téléchargez votre fichier de réglage ci-dessous puis ouvrez-le avec <strong className="text-ink">OwnTracks</strong> (un seul clic).
+              </li>
+              <li>
+                Autorisez la localisation <strong className="text-ink">Toujours</strong>. Ensuite, plus rien à faire !
+              </li>
+            </ol>
+
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={!config}
+                onClick={() => {
+                  if (!config) return;
+                  downloadOwnTracksConfigFile(config, displayName);
+                  onNotify('Fichier .otrc téléchargé ! Ouvrez-le dans OwnTracks.');
+                }}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-forest px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-forest-dark disabled:opacity-50"
+              >
+                <Download className="h-4 w-4" />
+                <span>Télécharger la config (.otrc)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!config}
+                onClick={() => void handleCopyUrl()}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border-2 border-border-warm bg-white px-4 py-2 text-sm font-bold text-ink hover:bg-sand disabled:opacity-50"
+              >
+                <Copy className="h-4 w-4" />
+                <span>Copier l’URL</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                disabled={loading}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border-2 border-forest bg-white px-4 py-2 text-sm font-bold text-forest hover:bg-cream disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+                <span>Actualiser</span>
+              </button>
+            </div>
+          </section>
+
+          {/* Liste des journées */}
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-8 font-semibold text-forest">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span>Recherche des trajets enregistrés…</span>
+            </div>
+          ) : days.length === 0 ? (
+            <div className="rounded-2xl border-2 border-dashed border-border-warm bg-cream/40 p-6 text-center">
+              <p className="text-lg font-extrabold text-ink">Aucun trajet automatique reçu pour le moment</p>
+              <p className="mt-1 text-sm text-ink-muted">
+                Dès qu’OwnTracks est configuré sur l’iPhone ({totalPoints} point GPS reçu), vos journées apparaîtront ici automatiquement.
+              </p>
+            </div>
+          ) : (
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg font-extrabold text-ink">
+                  {days.length} journée{days.length > 1 ? 's' : ''} ({totalPoints} pts GPS)
+                </h3>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {matchingCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={selectMatching}
+                      className="rounded-lg border-2 border-forest bg-white px-3 py-1.5 text-sm font-bold text-forest hover:bg-cream"
+                    >
+                      Associer aux {matchingCount} date{matchingCount > 1 ? 's' : ''} du trip
+                    </button>
+                  )}
+
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-muted">
+                    <input
+                      type="checkbox"
+                      checked={showShortDays}
+                      onChange={(e) => setShowShortDays(e.target.checked)}
+                      className="h-5 w-5 accent-forest"
+                    />
+                    <span>Afficher aussi &lt; 1 km</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="max-h-[280px] space-y-2 overflow-y-auto pr-1">
+                {visibleDays.length === 0 ? (
+                  <p className="rounded-xl border border-border-warm bg-cream p-4 text-center text-ink-muted">
+                    Aucun trajet d’au moins 1 km. Cochez « Afficher aussi &lt; 1 km » pour tout voir.
+                  </p>
+                ) : (
+                  visibleDays.map((day) => {
+                    const checked = selectedDates.has(day.date);
+                    const matchesStep = existingDateSet.has(day.date);
+                    return (
+                      <label
+                        key={day.date}
+                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 p-3.5 transition ${
+                          checked
+                            ? 'border-forest bg-forest/5'
+                            : 'border-border-warm bg-white hover:bg-cream/50'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleDate(day.date)}
+                            className="h-5 w-5 shrink-0 accent-forest"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-ink">{formatDateFr(day.date)}</div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-ink-muted">
+                              <span>{day.distanceKm} km</span>
+                              {day.durationMinutes > 0 && (
+                                <span>{formatDurationFr(day.durationMinutes)}</span>
+                              )}
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="h-3.5 w-3.5" />
+                                {day.points.length} pts GPS
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {matchesStep ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-forest/15 px-3 py-1 text-xs font-bold text-forest-dark">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Met à jour l’étape</span>
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-xs font-bold text-ink-muted">
+                            Nouvelle étape
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Pied de page */}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-warm bg-cream px-5 py-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[48px] rounded-xl border-2 border-border-warm bg-white px-5 py-2 font-bold text-ink hover:bg-sand"
+          >
+            Fermer
+          </button>
+          {days.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleApply()}
+              disabled={selectedDates.size === 0 || applying}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-terra px-5 py-2 font-bold text-white shadow-sm transition hover:bg-terra-dark disabled:opacity-50"
+            >
+              {applying && <Loader2 className="h-5 w-5 animate-spin" />}
+              <span>
+                Appliquer {selectedDates.size} journée{selectedDates.size > 1 ? 's' : ''}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

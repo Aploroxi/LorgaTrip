@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   Download,
   Map as MapIcon,
   Plus,
   Printer,
+  Satellite,
 } from 'lucide-react';
 import type { ParsedGoogleDay, Trip, TripStep } from '../types';
 import { exportSingleTrip } from '../utils/exportImport';
@@ -19,17 +21,26 @@ import {
 import { fetchViaCities, reverseGeocodeCity } from '../utils/routing';
 import { ConfirmDialog } from './ConfirmDialog';
 import { GoogleMapsImportModal } from './GoogleMapsImportModal';
+import { OwnTracksImportModal } from './OwnTracksImportModal';
 import { StepCard } from './StepCard';
 
 interface TripEditorProps {
   trip: Trip;
-  saveStatus: 'saved' | 'saving';
+  displayName: string;
+  saveStatus: 'saved' | 'saving' | 'error';
   onChangeTrip: (updated: Trip) => void;
   onNotify: (message: string) => void;
 }
 
-export function TripEditor({ trip, saveStatus, onChangeTrip, onNotify }: TripEditorProps) {
+export function TripEditor({
+  trip,
+  displayName,
+  saveStatus,
+  onChangeTrip,
+  onNotify,
+}: TripEditorProps) {
   const [googleModalOpen, setGoogleModalOpen] = useState(false);
+  const [ownTracksModalOpen, setOwnTracksModalOpen] = useState(false);
   const [stepToDelete, setStepToDelete] = useState<TripStep | null>(null);
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -200,17 +211,38 @@ export function TripEditor({ trip, saveStatus, onChangeTrip, onNotify }: TripEdi
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-5 pb-16 sm:px-6 print:max-w-none print:p-0">
+    <div className="mx-auto max-w-5xl px-4 py-5 pb-16 sm:px-6 print:max-w-none print:p-0 print:py-0 print:pb-0">
       {/* Barre d'actions claire (masquée à l'impression) */}
       <div className="print:hidden mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-border-warm bg-white p-3.5 shadow-xs">
-        <div className="inline-flex items-center gap-2 text-sm font-bold text-forest">
-          <Check className="h-5 w-5" />
+        <div
+          className={`inline-flex items-center gap-2 text-sm font-bold ${
+            saveStatus === 'error' ? 'text-red-700' : 'text-forest'
+          }`}
+        >
+          {saveStatus === 'error' ? (
+            <AlertCircle className="h-5 w-5" />
+          ) : (
+            <Check className="h-5 w-5" />
+          )}
           <span>
-            {saveStatus === 'saving' ? 'Enregistrement…' : 'Enregistré automatiquement'}
+            {saveStatus === 'saving'
+              ? 'Enregistrement…'
+              : saveStatus === 'error'
+                ? 'Erreur de synchronisation'
+                : 'Synchronisé sur vos appareils'}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setOwnTracksModalOpen(true)}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 border-forest bg-forest/5 px-4 py-2 font-bold text-forest transition hover:bg-forest/15"
+          >
+            <Satellite className="h-5 w-5" />
+            <span>Trajets auto (GPS)</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setGoogleModalOpen(true)}
@@ -340,6 +372,15 @@ export function TripEditor({ trip, saveStatus, onChangeTrip, onNotify }: TripEdi
         existingSteps={trip.steps}
         onClose={() => setGoogleModalOpen(false)}
         onApplyDays={handleApplyGoogleDays}
+      />
+
+      <OwnTracksImportModal
+        open={ownTracksModalOpen}
+        displayName={displayName}
+        existingSteps={trip.steps}
+        onClose={() => setOwnTracksModalOpen(false)}
+        onApplyDays={handleApplyGoogleDays}
+        onNotify={onNotify}
       />
 
       <ConfirmDialog

@@ -1,5 +1,5 @@
-const CACHE_NAME = 'lorgatrip-v3';
-const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.ico', './favicon.svg', './apple-touch-icon.png', './apple-touch-icon-180x180.png', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = 'lorgatrip-v4';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/apple-touch-icon-180x180.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -22,8 +22,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Ne jamais mettre en cache les appels API Nominatim, OSRM ni les tuiles externes
+  // Ne jamais mettre en cache les appels API internes ou externes ni les tuiles externes
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Stratégie network-first pour les pages HTML
   if (request.mode === 'navigate') {
@@ -36,7 +37,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
+        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
     );
     return;
   }
