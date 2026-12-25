@@ -3,10 +3,14 @@ import {
   AlertCircle,
   Check,
   Download,
+  Loader2,
   Plus,
   Printer,
   Satellite,
+  Share,
+  X,
 } from 'lucide-react';
+import { generateTripPdfFile } from '../utils/pdfGenerator';
 import type { ParsedGoogleDay, Trip, TripStep } from '../types';
 import { exportSingleTrip } from '../utils/exportImport';
 import {
@@ -30,6 +34,24 @@ interface TripEditorProps {
   onNotify: (message: string) => void;
 }
 
+function isIosDevice(): boolean {
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+function downloadBlobFile(file: File): void {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 export function TripEditor({
   trip,
   displayName,
@@ -39,6 +61,8 @@ export function TripEditor({
 }: TripEditorProps) {
   const [ownTracksModalOpen, setOwnTracksModalOpen] = useState(false);
   const [stepToDelete, setStepToDelete] = useState<TripStep | null>(null);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [readyPdfFile, setReadyPdfFile] = useState<File | null>(null);
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -190,6 +214,56 @@ export function TripEditor({
     }
   };
 
+  const sharePdfFile = async (file: File) => {
+    const canShareFiles =
+      typeof navigator.share === 'function' &&
+      (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] }));
+
+    if (!canShareFiles) {
+      downloadBlobFile(file);
+      onNotify('PDF généré et téléchargé !');
+      setReadyPdfFile(null);
+      return;
+    }
+
+    try {
+      await navigator.share({
+        files: [file],
+        title: trip.title || 'LorgaTrip — Journal de bord',
+      });
+      setReadyPdfFile(null);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setReadyPdfFile(null);
+        return;
+      }
+      // Sur iOS, si la génération asynchrone a consommé le geste utilisateur (NotAllowedError),
+      // on garde le fichier prêt pour un tap synchrone immédiat.
+      setReadyPdfFile(file);
+    }
+  };
+
+  const handlePrintOrPdf = async () => {
+    if (!isIosDevice()) {
+      window.print();
+      return;
+    }
+
+    setGeneratingPdf(true);
+    try {
+      const pdfFile = await generateTripPdfFile(trip);
+      await sharePdfFile(pdfFile);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de générer le PDF pour le moment.'
+      );
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
   const dateRangeLabel =
     stats.startDate && stats.endDate
       ? stats.startDate === stats.endDate
@@ -254,11 +328,18 @@ export function TripEditor({
 
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-terra px-5 py-2 font-bold text-white shadow-xs transition hover:bg-terra-dark"
+            disabled={generatingPdf}
+            onClick={() => void handlePrintOrPdf()}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-terra px-5 py-2 font-bold text-white shadow-xs transition hover:bg-terra-dark disabled:opacity-60"
           >
-            <Printer className="h-5 w-5" />
-            <span>Imprimer / Enregistrer en PDF</span>
+            {generatingPdf ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Printer className="h-5 w-5" />
+            )}
+            <span>
+              {generatingPdf ? 'Préparation du PDF…' : 'Imprimer / Enregistrer en PDF'}
+            </span>
           </button>
         </div>
       </div>
@@ -362,6 +443,73 @@ export function TripEditor({
         onApplyDays={handleApplyOwnTracksDays}
         onNotify={onNotify}
       />
+
+      {readyPdfFile && (
+        <div
+          className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pdf-ready-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border-2 border-border-warm bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <h2 id="pdf-ready-title" className="text-xl font-extrabold text-ink">
+                Votre PDF est prêt !
+              </h2>
+              <button
+                type="button"
+                onClick={() => setReadyPdfFile(null)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border-2 border-border-warm bg-white text-ink hover:bg-sand"
+                aria-label="Fermer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-2 text-base text-ink-muted">
+              Touchez le bouton ci-dessous pour ouvrir le menu iPhone et choisir <strong className="text-ink">Imprimer</strong> ou <strong className="text-ink">Enregistrer dans Fichiers</strong>.
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const file = readyPdfFile;
+                  void navigator
+                    .share({
+                      files: [file],
+                      title: trip.title || 'LorgaTrip — Journal de bord',
+                    })
+                    .then(() => setReadyPdfFile(null))
+                    .catch((err) => {
+                      if (err instanceof DOMException && err.name === 'AbortError') {
+                        setReadyPdfFile(null);
+                      } else {
+                        downloadBlobFile(file);
+                        setReadyPdfFile(null);
+                        onNotify('PDF téléchargé dans Fichiers.');
+                      }
+                    });
+                }}
+                className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-terra px-5 py-3 text-lg font-bold text-white shadow-xs transition hover:bg-terra-dark"
+              >
+                <Share className="h-5 w-5" />
+                <span>Imprimer / Enregistrer le PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadBlobFile(readyPdfFile);
+                  setReadyPdfFile(null);
+                  onNotify('PDF téléchargé dans Fichiers.');
+                }}
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border-2 border-border-warm bg-cream px-5 py-2.5 font-bold text-ink hover:bg-sand"
+              >
+                <Download className="h-5 w-5" />
+                <span>Télécharger le fichier (.pdf)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={Boolean(stepToDelete)}

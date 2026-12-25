@@ -52,6 +52,55 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
+// ---------- Proxy tuiles OpenStreetMap (0 CORS pour génération PDF côté client) ----------
+app.get('/api/map-tile/:z/:x/:y.png', requireAuth, async (req: Request, res: Response) => {
+  const zRaw = Array.isArray(req.params.z) ? req.params.z[0] : req.params.z;
+  const xRaw = Array.isArray(req.params.x) ? req.params.x[0] : req.params.x;
+  const yRaw = Array.isArray(req.params.y) ? req.params.y[0] : req.params.y;
+  const z = Number.parseInt(zRaw, 10);
+  const x = Number.parseInt(xRaw, 10);
+  const y = Number.parseInt(yRaw, 10);
+
+  if (
+    !Number.isInteger(z) ||
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    z < 0 ||
+    z > 19 ||
+    x < 0 ||
+    y < 0 ||
+    x >= 2 ** z ||
+    y >= 2 ** z
+  ) {
+    res.status(400).json({ error: 'Coordonnées de tuile invalides.' });
+    return;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const tileRes = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'LorgaTrip/1.0 (https://lorgatrip-production.up.railway.app)',
+      },
+    });
+    clearTimeout(timeout);
+
+    if (!tileRes.ok) {
+      res.status(tileRes.status === 404 ? 404 : 502).end();
+      return;
+    }
+
+    const buf = Buffer.from(await tileRes.arrayBuffer());
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(buf);
+  } catch {
+    res.status(502).end();
+  }
+});
+
 // ---------- Auth ----------
 const USER_LOGIN_LOOKUP_SQL = `
   SELECT id, identifier, email, username, display_name, role, password_hash, owntracks_token
