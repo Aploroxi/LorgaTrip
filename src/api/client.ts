@@ -177,6 +177,14 @@ export async function fetchOwnTracksDays(): Promise<{
   return apiFetch('/api/owntracks/days');
 }
 
+export async function deleteOwnTracksDay(date: string): Promise<number> {
+  const data = await apiFetch<{ ok: boolean; deletedCount: number }>(
+    `/api/owntracks/days/${encodeURIComponent(date)}`,
+    { method: 'DELETE' }
+  );
+  return data.deletedCount;
+}
+
 export async function fetchMyOwnTracksConfig(): Promise<OwnTracksConfig> {
   return apiFetch('/api/owntracks/config');
 }

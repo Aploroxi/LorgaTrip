@@ -731,6 +731,28 @@ app.get('/api/owntracks/days', requireAuth, async (req: Request, res: Response, 
   }
 });
 
+app.delete(
+  '/api/owntracks/days/:date',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const dateStr = Array.isArray(req.params.date) ? req.params.date[0] : req.params.date;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        res.status(400).json({ error: 'Format de date invalide (attendu : YYYY-MM-DD).' });
+        return;
+      }
+
+      const result = await pool.query(
+        'DELETE FROM owntracks_points WHERE user_id = $1 AND date_str = $2',
+        [req.user!.id, dateStr]
+      );
+      res.json({ ok: true, deletedCount: result.rowCount ?? 0 });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 app.get('/api/owntracks/config', requireAuth, (req: Request, res: Response) => {
   const origin = getRequestOrigin(req);
   res.json(buildOwnTracksConfig(origin, req.user!.owntracksToken, req.user!.displayName));

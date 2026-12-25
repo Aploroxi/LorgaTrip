@@ -9,9 +9,11 @@ import {
   RefreshCw,
   Satellite,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
+  deleteOwnTracksDay,
   downloadOwnTracksConfigFile,
   fetchMyOwnTracksConfig,
   fetchOwnTracksDays,
@@ -19,6 +21,7 @@ import {
 } from '../api/client';
 import type { ParsedGoogleDay, TripStep } from '../types';
 import { formatDateFr, formatDurationFr } from '../utils/format';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface OwnTracksImportModalProps {
   open: boolean;
@@ -54,6 +57,8 @@ export function OwnTracksImportModal({
   const [showShortDays, setShowShortDays] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set());
+  const [dayToDelete, setDayToDelete] = useState<ParsedGoogleDay | null>(null);
+  const [deletingDay, setDeletingDay] = useState(false);
 
   const existingByDate = useMemo(() => {
     const map = new Map<string, TripStep>();
@@ -155,6 +160,28 @@ export function OwnTracksImportModal({
       onNotify('URL OwnTracks copiée !');
     } catch {
       setError('Impossible de copier automatiquement.');
+    }
+  };
+
+  const handleConfirmDeleteDay = async () => {
+    if (!dayToDelete) return;
+    setDeletingDay(true);
+    setError(null);
+    try {
+      const deletedCount = await deleteOwnTracksDay(dayToDelete.date);
+      setDays((prev) => prev.filter((d) => d.date !== dayToDelete.date));
+      setTotalPoints((prev) => Math.max(0, prev - deletedCount));
+      setSelectedDates((prev) => {
+        const next = new Set(prev);
+        next.delete(dayToDelete.date);
+        return next;
+      });
+      onNotify(`Journée du ${formatDateFr(dayToDelete.date)} supprimée (${deletedCount} point${deletedCount > 1 ? 's' : ''}).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Impossible de supprimer cette journée.');
+    } finally {
+      setDeletingDay(false);
+      setDayToDelete(null);
     }
   };
 
@@ -274,51 +301,64 @@ export function OwnTracksImportModal({
                     const pendingMatch = Boolean(existingStep && !alreadyImported);
 
                     return (
-                      <label
+                      <div
                         key={day.date}
-                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 p-3.5 transition ${
+                        className={`flex items-center justify-between gap-2 rounded-xl border-2 p-3 transition ${
                           checked
                             ? 'border-forest bg-forest/5'
                             : 'border-border-warm bg-white hover:bg-cream/50'
                         }`}
                       >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleDate(day.date)}
-                            className="h-5 w-5 shrink-0 accent-forest"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-bold text-ink">{formatDateFr(day.date)}</div>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-ink-muted">
-                              <span>{day.distanceKm} km</span>
-                              {day.durationMinutes > 0 && (
-                                <span>{formatDurationFr(day.durationMinutes)}</span>
-                              )}
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3.5 w-3.5" />
-                                {day.points.length} pts GPS
-                              </span>
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleDate(day.date)}
+                              className="h-5 w-5 shrink-0 accent-forest"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-bold text-ink">{formatDateFr(day.date)}</div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-ink-muted">
+                                <span>{day.distanceKm} km</span>
+                                {day.durationMinutes > 0 && (
+                                  <span>{formatDurationFr(day.durationMinutes)}</span>
+                                )}
+                                <span className="inline-flex items-center gap-1">
+                                  <MapPin className="h-3.5 w-3.5" />
+                                  {day.points.length} pts GPS
+                                </span>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        {alreadyImported ? (
-                          <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-xs font-bold text-ink-muted">
-                            Déjà importée
-                          </span>
-                        ) : pendingMatch ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-forest/15 px-3 py-1 text-xs font-bold text-forest-dark">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>Met à jour l’étape</span>
-                          </span>
-                        ) : (
-                          <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-xs font-bold text-ink-muted">
-                            Nouvelle étape
-                          </span>
-                        )}
-                      </label>
+                          {alreadyImported ? (
+                            <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-xs font-bold text-ink-muted">
+                              Déjà importée
+                            </span>
+                          ) : pendingMatch ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-forest/15 px-3 py-1 text-xs font-bold text-forest-dark">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>Met à jour l’étape</span>
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-xs font-bold text-ink-muted">
+                              Nouvelle étape
+                            </span>
+                          )}
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => setDayToDelete(day)}
+                          disabled={deletingDay}
+                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-white text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                          title={`Supprimer les points GPS du ${formatDateFr(day.date)}`}
+                          aria-label={`Supprimer la journée du ${formatDateFr(day.date)}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     );
                   })
                 )}
@@ -410,6 +450,16 @@ export function OwnTracksImportModal({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(dayToDelete)}
+        title="Supprimer cette journée GPS ?"
+        message={`Les points GPS enregistrés par OwnTracks le ${dayToDelete ? formatDateFr(dayToDelete.date) : ''} seront supprimés du serveur. Les étapes déjà présentes dans votre carnet ne seront pas modifiées.`}
+        confirmLabel="Oui, supprimer"
+        danger
+        onConfirm={() => void handleConfirmDeleteDay()}
+        onCancel={() => setDayToDelete(null)}
+      />
     </div>
   );
 }

@@ -656,7 +656,29 @@ export async function generateTripPdfFile(trip: Trip): Promise<File> {
     }
   }
 
-  const blob = doc.output('blob');
+  // Rotation vectorielle +90° sur page A4 portrait (210×297 mm) :
+  // garantit que iPhone AirPrint imprime plein format à l'horizontale sans rétrécir ni couper.
+  const landscapeBytes = doc.output('arraybuffer');
+  const { PDFDocument, degrees } = await import('pdf-lib');
+  const srcDoc = await PDFDocument.load(landscapeBytes);
+  const outDoc = await PDFDocument.create();
+  const embeddedPages = await outDoc.embedPages(srcDoc.getPages());
+
+  for (const embedded of embeddedPages) {
+    const w = embedded.width;
+    const h = embedded.height;
+    const page = outDoc.addPage([h, w]);
+    page.drawPage(embedded, {
+      x: h,
+      y: 0,
+      width: w,
+      height: h,
+      rotate: degrees(90),
+    });
+  }
+
+  const outBytes = await outDoc.save();
+  const blob = new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
   const safeSlug = (trip.title || 'mon-voyage')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
