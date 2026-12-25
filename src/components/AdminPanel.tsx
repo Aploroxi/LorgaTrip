@@ -33,7 +33,8 @@ export function AdminPanel({ currentUserId, onClose, onNotify }: AdminPanelProps
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [newIdentifier, setNewIdentifier] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newUsername, setNewUsername] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [creating, setCreating] = useState(false);
   const [userToDelete, setUserToDelete] = useState<AdminUserSummary | null>(null);
@@ -58,18 +59,24 @@ export function AdminPanel({ currentUserId, onClose, onNotify }: AdminPanelProps
 
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault();
-    const id = newIdentifier.trim();
+    const email = newEmail.trim();
+    const username = newUsername.trim();
     const name = newDisplayName.trim();
-    if (!id) {
-      setError('Veuillez saisir un identifiant (ex. papi ou une adresse email).');
+    if (!email && !username) {
+      setError('Veuillez saisir au moins une adresse email ou un nom d’utilisateur.');
       return;
     }
     setCreating(true);
     setError(null);
     try {
-      const created = await createAdminUser(id, name || id);
+      const created = await createAdminUser({
+        email: email || undefined,
+        username: username || undefined,
+        displayName: name || username || email,
+      });
       setUsers((prev) => [...prev, created]);
-      setNewIdentifier('');
+      setNewEmail('');
+      setNewUsername('');
       setNewDisplayName('');
       onNotify(`Compte « ${created.displayName} » créé ! Il choisira son mot de passe à sa 1re connexion.`);
     } catch (err) {
@@ -172,22 +179,43 @@ export function AdminPanel({ currentUserId, onClose, onNotify }: AdminPanelProps
             onSubmit={(e) => void handleCreateUser(e)}
             className="rounded-2xl border-2 border-forest/30 bg-forest/5 p-4"
           >
-            <h3 className="mb-3 text-base font-extrabold text-ink">Créer un nouveau compte</h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <h3 className="text-base font-extrabold text-ink">Créer un nouveau compte</h3>
+            <p className="mb-3 mt-0.5 text-xs font-semibold text-ink-muted">
+              L’utilisateur pourra se connecter avec son email ou son nom d’utilisateur, sur le même compte.
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_auto] lg:items-end">
               <div>
                 <label
-                  htmlFor="new-user-id"
+                  htmlFor="new-user-email"
                   className="mb-1 block text-xs font-bold uppercase tracking-wide text-ink-muted"
                 >
-                  Identifiant ou email
+                  Adresse email
                 </label>
                 <input
-                  id="new-user-id"
+                  id="new-user-email"
+                  type="email"
+                  autoCapitalize="none"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="Ex. jean.dupont@email.fr"
+                  className="min-h-[48px] w-full rounded-xl border-2 border-border-warm bg-white px-3 py-2 font-semibold text-ink focus:border-forest focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-user-username"
+                  className="mb-1 block text-xs font-bold uppercase tracking-wide text-ink-muted"
+                >
+                  Nom d’utilisateur
+                </label>
+                <input
+                  id="new-user-username"
                   type="text"
                   autoCapitalize="none"
-                  value={newIdentifier}
-                  onChange={(e) => setNewIdentifier(e.target.value)}
-                  placeholder="Ex. papi"
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder="Ex. jean"
                   className="min-h-[48px] w-full rounded-xl border-2 border-border-warm bg-white px-3 py-2 font-semibold text-ink focus:border-forest focus:outline-none"
                 />
               </div>
@@ -204,7 +232,7 @@ export function AdminPanel({ currentUserId, onClose, onNotify }: AdminPanelProps
                   type="text"
                   value={newDisplayName}
                   onChange={(e) => setNewDisplayName(e.target.value)}
-                  placeholder="Ex. Papi"
+                  placeholder="Ex. Jean"
                   className="min-h-[48px] w-full rounded-xl border-2 border-border-warm bg-white px-3 py-2 font-semibold text-ink focus:border-forest focus:outline-none"
                 />
               </div>
@@ -261,8 +289,22 @@ export function AdminPanel({ currentUserId, onClose, onNotify }: AdminPanelProps
                               </span>
                             )}
                           </div>
-                          <div className="mt-1 text-sm font-semibold text-ink-muted">
-                            Identifiant : <span className="text-ink">{u.identifier}</span>
+                          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm font-semibold text-ink-muted">
+                            {u.email && (
+                              <span>
+                                Email : <span className="text-ink">{u.email}</span>
+                              </span>
+                            )}
+                            {u.username && (
+                              <span>
+                                Pseudo : <span className="text-ink">{u.username}</span>
+                              </span>
+                            )}
+                            {!u.email && !u.username && (
+                              <span>
+                                Identifiant : <span className="text-ink">{u.identifier}</span>
+                              </span>
+                            )}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs font-semibold text-ink-muted">
                             <span>

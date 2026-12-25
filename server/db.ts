@@ -45,6 +45,8 @@ export async function initDb(): Promise<void> {
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       identifier TEXT UNIQUE NOT NULL,
+      email TEXT,
+      username TEXT,
       display_name TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user',
       password_hash TEXT,
@@ -52,6 +54,28 @@ export async function initDb(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       last_login_at TIMESTAMPTZ
     );
+  `);
+
+  // Migration idempotente pour les bases existantes (email + nom d'utilisateur séparés)
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;`);
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT;`);
+  await pool.query(`
+    UPDATE users
+    SET email = LOWER(TRIM(identifier))
+    WHERE email IS NULL AND identifier LIKE '%@%';
+  `);
+  await pool.query(`
+    UPDATE users
+    SET username = LOWER(TRIM(identifier))
+    WHERE username IS NULL AND identifier NOT LIKE '%@%';
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
+    ON users (LOWER(email)) WHERE email IS NOT NULL;
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique
+    ON users (LOWER(username)) WHERE username IS NOT NULL;
   `);
 
   await pool.query(`
@@ -107,10 +131,16 @@ export async function initDb(): Promise<void> {
   );
   const adminPassword = process.env.ADMIN_PASSWORD;
   const adminDisplayName = process.env.ADMIN_DISPLAY_NAME || 'Loris';
+  const adminUsername = normalizeIdentifier(process.env.ADMIN_USERNAME || 'aploroxi');
 
   if (adminPassword && adminPassword.length > 0) {
-    const existing = await pool.query<{ id: string; password_hash: string | null }>(
-      'SELECT id, password_hash FROM users WHERE identifier = $1',
+    const existing = await pool.query<{
+      id: string;
+      password_hash: string | null;
+      email: string | null;
+      username: string | null;
+    }>(
+      'SELECT id, password_hash, email, username FROM users WHERE LOWER(identifier) = $1 OR LOWER(email) = $1',
       [adminIdentifier]
     );
 
@@ -118,19 +148,40 @@ export async function initDb(): Promise<void> {
       const id = crypto.randomUUID();
       const owntracksToken = generateToken(24);
       const passwordHash = hashPassword(adminPassword);
+      const isEmail = adminIdentifier.includes('@');
+      const emailVal = isEmail ? adminIdentifier : null;
+      const usernameVal = isEmail ? adminUsername : adminIdentifier;
       await pool.query(
-        `INSERT INTO users (id, identifier, display_name, role, password_hash, owntracks_token)
-         VALUES ($1, $2, $3, 'admin', $4, $5)`,
-        [id, adminIdentifier, adminDisplayName, passwordHash, owntracksToken]
+        `INSERT INTO users (id, identifier, email, username, display_name, role, password_hash, owntracks_token)
+         VALUES ($1, $2, $3, $4, $5, 'admin', $6, $7)`,
+        [id, adminIdentifier, emailVal, usernameVal, adminDisplayName, passwordHash, owntracksToken]
       );
       console.log(`[LorgaTrip] Compte admin initialisé : ${adminIdentifier}`);
-    } else if (!existing.rows[0].password_hash) {
-      const passwordHash = hashPassword(adminPassword);
-      await pool.query(
-        `UPDATE users SET password_hash = $1, role = 'admin' WHERE id = $2`,
-        [passwordHash, existing.rows[0].id]
-      );
-      console.log(`[LorgaTrip] Mot de passe admin initialisé : ${adminIdentifier}`);
+    } else {
+      const row = existing.rows[0];
+      if (!row.password_hash) {
+        const passwordHash = hashPassword(adminPassword);
+        await pool.query(
+          `UPDATE users SET password_hash = $1, role = 'admin' WHERE id = $2`,
+          [passwordHash, row.id]
+        );
+        console.log(`[LorgaTrip] Mot de passe admin initialisé : ${adminIdentifier}`);
+      }
+      if (!row.username && adminUsername) {
+        const conflict = await pool.query(
+          `SELECT id FROM users
+           WHERE id <> $1
+             AND (LOWER(identifier) = $2 OR LOWER(email) = $2 OR LOWER(username) = $2)`,
+          [row.id, adminUsername]
+        );
+        if (conflict.rows.length === 0) {
+          await pool.query(`UPDATE users SET username = $1 WHERE id = $2`, [
+            adminUsername,
+            row.id,
+          ]);
+          console.log(`[LorgaTrip] Nom d'utilisateur admin associé : ${adminUsername}`);
+        }
+      }
     }
   } else {
     console.warn(

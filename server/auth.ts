@@ -7,6 +7,8 @@ export type UserRole = 'admin' | 'user';
 export interface AuthenticatedUser {
   id: string;
   identifier: string;
+  email: string | null;
+  username: string | null;
   displayName: string;
   role: UserRole;
   owntracksToken: string;
@@ -110,11 +112,13 @@ export async function requireAuth(
     const result = await pool.query<{
       id: string;
       identifier: string;
+      email: string | null;
+      username: string | null;
       display_name: string;
       role: string;
       owntracks_token: string;
     }>(
-      `SELECT u.id, u.identifier, u.display_name, u.role, u.owntracks_token
+      `SELECT u.id, u.identifier, u.email, u.username, u.display_name, u.role, u.owntracks_token
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token = $1 AND s.expires_at > NOW()`,
@@ -132,6 +136,8 @@ export async function requireAuth(
     req.user = {
       id: row.id,
       identifier: row.identifier,
+      email: row.email,
+      username: row.username,
       displayName: row.display_name,
       role: row.role === 'admin' ? 'admin' : 'user',
       owntracksToken: row.owntracks_token,

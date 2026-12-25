@@ -53,19 +53,31 @@ app.get('/api/health', (_req: Request, res: Response) => {
 });
 
 // ---------- Auth ----------
+const USER_LOGIN_LOOKUP_SQL = `
+  SELECT id, identifier, email, username, display_name, role, password_hash, owntracks_token
+  FROM users
+  WHERE LOWER(identifier) = $1 OR LOWER(email) = $1 OR LOWER(username) = $1
+  LIMIT 1
+`;
+
 app.post('/api/auth/check-identifier', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const raw = typeof req.body?.identifier === 'string' ? req.body.identifier : '';
     const identifier = normalizeIdentifier(raw);
     if (!identifier) {
-      res.status(400).json({ error: 'Veuillez saisir votre identifiant.' });
+      res.status(400).json({ error: 'Veuillez saisir votre adresse email ou nom d’utilisateur.' });
       return;
     }
 
     const result = await pool.query<{
       display_name: string;
       password_hash: string | null;
-    }>('SELECT display_name, password_hash FROM users WHERE identifier = $1', [identifier]);
+    }>(
+      `SELECT display_name, password_hash FROM users
+       WHERE LOWER(identifier) = $1 OR LOWER(email) = $1 OR LOWER(username) = $1
+       LIMIT 1`,
+      [identifier]
+    );
 
     const user = result.rows[0];
     if (!user) {
@@ -102,15 +114,13 @@ app.post('/api/auth/setup-password', async (req: Request, res: Response, next: N
     const result = await pool.query<{
       id: string;
       identifier: string;
+      email: string | null;
+      username: string | null;
       display_name: string;
       role: string;
       password_hash: string | null;
       owntracks_token: string;
-    }>(
-      `SELECT id, identifier, display_name, role, password_hash, owntracks_token
-       FROM users WHERE identifier = $1`,
-      [identifier]
-    );
+    }>(USER_LOGIN_LOOKUP_SQL, [identifier]);
 
     const user = result.rows[0];
     if (!user) {
@@ -137,6 +147,8 @@ app.post('/api/auth/setup-password', async (req: Request, res: Response, next: N
       user: {
         id: user.id,
         identifier: user.identifier,
+        email: user.email,
+        username: user.username,
         displayName: user.display_name,
         role: user.role === 'admin' ? 'admin' : 'user',
         owntracksToken: user.owntracks_token,
@@ -161,15 +173,13 @@ app.post('/api/auth/login', async (req: Request, res: Response, next: NextFuncti
     const result = await pool.query<{
       id: string;
       identifier: string;
+      email: string | null;
+      username: string | null;
       display_name: string;
       role: string;
       password_hash: string | null;
       owntracks_token: string;
-    }>(
-      `SELECT id, identifier, display_name, role, password_hash, owntracks_token
-       FROM users WHERE identifier = $1`,
-      [identifier]
-    );
+    }>(USER_LOGIN_LOOKUP_SQL, [identifier]);
 
     const user = result.rows[0];
     if (!user || !user.password_hash) {
@@ -190,6 +200,8 @@ app.post('/api/auth/login', async (req: Request, res: Response, next: NextFuncti
       user: {
         id: user.id,
         identifier: user.identifier,
+        email: user.email,
+        username: user.username,
         displayName: user.display_name,
         role: user.role === 'admin' ? 'admin' : 'user',
         owntracksToken: user.owntracks_token,
@@ -223,6 +235,8 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Request, res
     const result = await pool.query<{
       id: string;
       identifier: string;
+      email: string | null;
+      username: string | null;
       display_name: string;
       role: string;
       password_hash: string | null;
@@ -235,6 +249,8 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Request, res
       SELECT
         u.id,
         u.identifier,
+        u.email,
+        u.username,
         u.display_name,
         u.role,
         u.password_hash,
@@ -250,6 +266,8 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Request, res
     const users = result.rows.map((u) => ({
       id: u.id,
       identifier: u.identifier,
+      email: u.email,
+      username: u.username,
       displayName: u.display_name,
       role: u.role === 'admin' ? 'admin' : 'user',
       hasPassword: u.password_hash !== null,
@@ -268,36 +286,106 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Request, res
 
 app.post('/api/admin/users', requireAuth, requireAdmin, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username : '';
     const rawIdentifier = typeof req.body?.identifier === 'string' ? req.body.identifier : '';
     const rawDisplayName = typeof req.body?.displayName === 'string' ? req.body.displayName : '';
-    const identifier = normalizeIdentifier(rawIdentifier);
-    const displayName = rawDisplayName.trim() || rawIdentifier.trim();
 
-    if (!identifier || identifier.length < 2) {
-      res.status(400).json({ error: 'Identifiant invalide (au moins 2 caractères).' });
+    let email = rawEmail.trim() ? normalizeIdentifier(rawEmail) : null;
+    let username = rawUsername.trim() ? normalizeIdentifier(rawUsername) : null;
+
+    // Compatibilité si seul "identifier" est fourni
+    if (!email && !username && rawIdentifier.trim()) {
+      const normalized = normalizeIdentifier(rawIdentifier);
+      if (normalized.includes('@')) email = normalized;
+      else username = normalized;
+    }
+
+    if (email && username && email === username) {
+      if (email.includes('@')) username = null;
+      else email = null;
+    }
+
+    if (!email && !username) {
+      res.status(400).json({
+        error: 'Veuillez renseigner au moins une adresse email ou un nom d’utilisateur.',
+      });
       return;
     }
 
-    const existing = await pool.query('SELECT id FROM users WHERE identifier = $1', [identifier]);
+    if (email && (!email.includes('@') || /\s/.test(email))) {
+      res.status(400).json({ error: 'L’adresse email saisie n’est pas valide.' });
+      return;
+    }
+
+    if (username && (username.length < 2 || /\s/.test(username))) {
+      res.status(400).json({
+        error: 'Le nom d’utilisateur doit contenir au moins 2 caractères et aucun espace.',
+      });
+      return;
+    }
+
+    // Vérification anti-doublons croisée sur identifier, email et username
+    const candidates: string[] = [];
+    if (email) candidates.push(email);
+    if (username) candidates.push(username);
+
+    const existing = await pool.query<{
+      identifier: string;
+      email: string | null;
+      username: string | null;
+    }>(
+      `SELECT identifier, email, username
+       FROM users
+       WHERE LOWER(identifier) = ANY($1)
+          OR LOWER(email) = ANY($1)
+          OR LOWER(username) = ANY($1)
+       LIMIT 1`,
+      [candidates]
+    );
+
     if (existing.rows.length > 0) {
+      const row = existing.rows[0];
+      const existingValues = new Set(
+        [row.identifier, row.email, row.username]
+          .filter((v): v is string => Boolean(v))
+          .map((v) => v.toLowerCase())
+      );
+      if (email && existingValues.has(email)) {
+        res.status(409).json({
+          error: `L’adresse email « ${email} » est déjà utilisée par un autre compte.`,
+        });
+        return;
+      }
+      if (username && existingValues.has(username)) {
+        res.status(409).json({
+          error: `Le nom d’utilisateur « ${username} » est déjà utilisé par un autre compte.`,
+        });
+        return;
+      }
       res.status(409).json({ error: 'Un compte avec cet identifiant existe déjà.' });
       return;
     }
+
+    const identifier = email || username!;
+    const displayName = rawDisplayName.trim() || username || email || identifier;
 
     const id = crypto.randomUUID();
     const owntracksToken = generateToken(24);
     const result = await pool.query<{
       id: string;
       identifier: string;
+      email: string | null;
+      username: string | null;
       display_name: string;
       role: string;
       owntracks_token: string;
       created_at: Date;
     }>(
-      `INSERT INTO users (id, identifier, display_name, role, password_hash, owntracks_token)
-       VALUES ($1, $2, $3, 'user', NULL, $4)
-       RETURNING id, identifier, display_name, role, owntracks_token, created_at`,
-      [id, identifier, displayName, owntracksToken]
+      `INSERT INTO users (id, identifier, email, username, display_name, role, password_hash, owntracks_token)
+       VALUES ($1, $2, $3, $4, $5, 'user', NULL, $6)
+       RETURNING id, identifier, email, username, display_name, role, owntracks_token, created_at`,
+      [id, identifier, email, username, displayName, owntracksToken]
     );
 
     const u = result.rows[0];
@@ -305,6 +393,8 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req: Request, res
       user: {
         id: u.id,
         identifier: u.identifier,
+        email: u.email,
+        username: u.username,
         displayName: u.display_name,
         role: 'user',
         hasPassword: false,

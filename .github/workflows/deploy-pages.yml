@@ -31,7 +31,10 @@ jobs:
         run: npm ci
 
       - name: Compiler l'application
-        run: npm run build
+        run: npm run build:client
+        env:
+          GITHUB_PAGES: 'true'
+          VITE_LOCAL_ONLY: 'true'
 
       - name: Préparer l'artefact Pages
         uses: actions/upload-pages-artifact@v3

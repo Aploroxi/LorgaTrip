@@ -1,19 +1,12 @@
-import { useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Calendar,
   Clock,
-  FileUp,
-  Loader2,
-  Map as MapIcon,
-  Route,
   Trash2,
 } from 'lucide-react';
 import type { TripStep } from '../types';
 import { formatDateFr, formatDurationFr } from '../utils/format';
-import { parseGpxString } from '../utils/gpxParser';
-import { computeStepRoute, fetchViaCities, reverseGeocodeCity } from '../utils/routing';
 import { PhotoPicker } from './PhotoPicker';
 import { RouteMap } from './RouteMap';
 import { StaticPrintMap } from './StaticPrintMap';
@@ -26,15 +19,7 @@ interface StepCardProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onDelete: () => void;
-  onOpenGoogleImport?: () => void;
 }
-
-const SOURCE_LABELS: Record<TripStep['routeSource'], string> = {
-  manual: 'Tracé manuel',
-  osrm: 'Route calculée automatiquement',
-  'google-maps': 'Trajet réel Google Maps',
-  gpx: 'Trajet importé (.gpx)',
-};
 
 function getPrintDescriptionFontSize(text: string): string {
   const trimmed = (text || '').trim();
@@ -57,18 +42,7 @@ export function StepCard({
   onMoveUp,
   onMoveDown,
   onDelete,
-  onOpenGoogleImport,
 }: StepCardProps) {
-  const gpxInputRef = useRef<HTMLInputElement | null>(null);
-  const lastComputedKeyRef = useRef<string>(
-    step.routePoints.length >= 2 ? `${step.departureCity.trim()}|${step.arrivalAddress.trim()}` : ''
-  );
-  const [routing, setRouting] = useState(false);
-  const [findingCities, setFindingCities] = useState(false);
-  const [routeMessage, setRouteMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(
-    null
-  );
-
   const hours =
     step.durationMinutes !== null && !Number.isNaN(step.durationMinutes)
       ? Math.floor(step.durationMinutes / 60)
@@ -78,55 +52,6 @@ export function StepCard({
       ? Math.round(step.durationMinutes % 60)
       : '';
 
-  const handleCalculateRoute = async (force = false) => {
-    const dep = step.departureCity.trim();
-    const arr = step.arrivalAddress.trim();
-    if (!dep || !arr) {
-      if (force) {
-        setRouteMessage({
-          type: 'error',
-          text: 'Remplissez d’abord la ville de départ et l’adresse d’arrivée.',
-        });
-      }
-      return;
-    }
-
-    const key = `${dep}|${arr}`;
-    if (!force) {
-      if (key === lastComputedKeyRef.current) return;
-      if (step.routeSource === 'google-maps' || step.routeSource === 'gpx') return;
-    }
-
-    setRouting(true);
-    setRouteMessage(null);
-    const { result, error } = await computeStepRoute(dep, arr);
-    setRouting(false);
-
-    if (error || !result) {
-      setRouteMessage({ type: 'error', text: error || 'Calcul impossible.' });
-      return;
-    }
-
-    lastComputedKeyRef.current = key;
-    onUpdate(step.id, {
-      departureCoords: result.departureCoords,
-      arrivalCoords: result.arrivalCoords,
-      routePoints: result.routePoints,
-      distanceKm: result.distanceKm,
-      durationMinutes: result.durationMinutes,
-      routeSource: 'osrm',
-      viaCities: [],
-    });
-
-    // Recherche non bloquante des villes traversées
-    setFindingCities(true);
-    const cities = await fetchViaCities(result.routePoints, [dep, arr]);
-    setFindingCities(false);
-    if (cities.length > 0) {
-      onUpdate(step.id, { viaCities: cities });
-    }
-  };
-
   const handleDurationChange = (newHoursRaw: string, newMinutesRaw: string) => {
     if (newHoursRaw === '' && newMinutesRaw === '') {
       onUpdate(step.id, { durationMinutes: null });
@@ -135,55 +60,6 @@ export function StepCard({
     const h = Math.max(0, Number(newHoursRaw) || 0);
     const m = Math.max(0, Number(newMinutesRaw) || 0);
     onUpdate(step.id, { durationMinutes: h * 60 + m });
-  };
-
-  const handleGpxImport = async (file: File | undefined) => {
-    if (!file) return;
-    setRouteMessage(null);
-    try {
-      const text = await file.text();
-      const parsed = parseGpxString(text);
-      const patch: Partial<TripStep> = {
-        routePoints: parsed.points,
-        departureCoords: parsed.startPoint,
-        arrivalCoords: parsed.endPoint,
-        distanceKm: parsed.distanceKm,
-        routeSource: 'gpx',
-        viaCities: [],
-      };
-      if (parsed.durationMinutes !== null) {
-        patch.durationMinutes = parsed.durationMinutes;
-      }
-      if (parsed.date) {
-        patch.date = parsed.date;
-      }
-      onUpdate(step.id, patch);
-      setRouteMessage({ type: 'info', text: `Fichier ${file.name} importé avec succès.` });
-
-      // Essaie de compléter les noms de villes s'ils sont vides
-      const startName = !step.departureCity.trim() ? await reverseGeocodeCity(parsed.startPoint) : null;
-      const endName = !step.arrivalAddress.trim() ? await reverseGeocodeCity(parsed.endPoint) : null;
-      if (startName || endName) {
-        onUpdate(step.id, {
-          ...(startName ? { departureCity: startName } : {}),
-          ...(endName ? { arrivalAddress: endName } : {}),
-        });
-      }
-      const cities = await fetchViaCities(parsed.points, [
-        startName ?? step.departureCity,
-        endName ?? step.arrivalAddress,
-      ]);
-      if (cities.length > 0) {
-        onUpdate(step.id, { viaCities: cities });
-      }
-    } catch (err) {
-      setRouteMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Impossible de lire ce fichier .gpx.',
-      });
-    } finally {
-      if (gpxInputRef.current) gpxInputRef.current.value = '';
-    }
   };
 
   return (
@@ -270,7 +146,6 @@ export function StepCard({
                   value={step.departureCity}
                   placeholder="Ex. Rennes"
                   onChange={(e) => onUpdate(step.id, { departureCity: e.target.value })}
-                  onBlur={() => void handleCalculateRoute(false)}
                   className="print:hidden min-h-[46px] w-full rounded-xl border-2 border-border-warm bg-white px-3 py-2 font-bold text-ink focus:border-forest focus:outline-none"
                 />
                 <div className="hidden print:block text-[15px] font-extrabold leading-tight text-ink break-words print:line-clamp-2">
@@ -298,7 +173,6 @@ export function StepCard({
                   value={step.arrivalAddress}
                   placeholder="Ex. Saint-Malo"
                   onChange={(e) => onUpdate(step.id, { arrivalAddress: e.target.value })}
-                  onBlur={() => void handleCalculateRoute(false)}
                   className="print:hidden min-h-[46px] w-full rounded-xl border-2 border-border-warm bg-white px-3 py-2 font-bold text-ink focus:border-forest focus:outline-none"
                 />
                 <div className="hidden print:block text-[15px] font-extrabold leading-tight text-ink break-words print:line-clamp-2">
@@ -306,70 +180,6 @@ export function StepCard({
                 </div>
               </div>
             </div>
-
-            {/* Outils de trajet (écran uniquement) */}
-            <div className="print:hidden mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border-warm/80 pt-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleCalculateRoute(true)}
-                  disabled={routing}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-forest px-3.5 py-1.5 text-sm font-bold text-white transition hover:bg-forest-dark disabled:opacity-60"
-                >
-                  {routing ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Route className="h-4 w-4" />
-                  )}
-                  <span>{routing ? 'Calcul…' : 'Calculer le trajet'}</span>
-                </button>
-
-                <input
-                  ref={gpxInputRef}
-                  type="file"
-                  accept=".gpx,application/gpx+xml,text/xml"
-                  className="hidden"
-                  onChange={(e) => void handleGpxImport(e.target.files?.[0])}
-                />
-                <button
-                  type="button"
-                  onClick={() => gpxInputRef.current?.click()}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-border-warm bg-white px-3 py-1.5 text-sm font-bold text-ink transition hover:bg-sand"
-                >
-                  <FileUp className="h-4 w-4" />
-                  <span>Importer .gpx</span>
-                </button>
-
-                {onOpenGoogleImport && (
-                  <button
-                    type="button"
-                    onClick={onOpenGoogleImport}
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-terra bg-white px-3 py-1.5 text-sm font-bold text-terra transition hover:bg-terra/10"
-                  >
-                    <MapIcon className="h-4 w-4" />
-                    <span>Google Maps</span>
-                  </button>
-                )}
-              </div>
-
-              <span className="text-xs font-semibold text-ink-muted">
-                {findingCities
-                  ? 'Recherche des villes traversées…'
-                  : SOURCE_LABELS[step.routeSource]}
-              </span>
-            </div>
-
-            {routeMessage && (
-              <p
-                className={`print:hidden mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${
-                  routeMessage.type === 'error'
-                    ? 'border border-red-200 bg-red-50 text-red-700'
-                    : 'border border-forest/20 bg-forest/10 text-forest-dark'
-                }`}
-              >
-                {routeMessage.text}
-              </p>
-            )}
           </div>
 
           {/* Centré sous départ / arrivée : Distance */}

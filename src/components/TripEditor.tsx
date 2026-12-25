@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Check,
   Download,
-  Map as MapIcon,
   Plus,
   Printer,
   Satellite,
@@ -20,13 +19,13 @@ import {
 } from '../utils/format';
 import { fetchViaCities, reverseGeocodeCity } from '../utils/routing';
 import { ConfirmDialog } from './ConfirmDialog';
-import { GoogleMapsImportModal } from './GoogleMapsImportModal';
 import { OwnTracksImportModal } from './OwnTracksImportModal';
 import { StepCard } from './StepCard';
 
 interface TripEditorProps {
   trip: Trip;
   displayName: string;
+  localOnly?: boolean;
   saveStatus: 'saved' | 'saving' | 'error';
   onChangeTrip: (updated: Trip) => void;
   onNotify: (message: string) => void;
@@ -35,11 +34,11 @@ interface TripEditorProps {
 export function TripEditor({
   trip,
   displayName,
+  localOnly = false,
   saveStatus,
   onChangeTrip,
   onNotify,
 }: TripEditorProps) {
-  const [googleModalOpen, setGoogleModalOpen] = useState(false);
   const [ownTracksModalOpen, setOwnTracksModalOpen] = useState(false);
   const [stepToDelete, setStepToDelete] = useState<TripStep | null>(null);
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
@@ -92,7 +91,7 @@ export function TripEditor({
     onNotify('Étape supprimée.');
   };
 
-  const handleApplyGoogleDays = async (chosenDays: ParsedGoogleDay[]) => {
+  const handleApplyOwnTracksDays = async (chosenDays: ParsedGoogleDay[]) => {
     const nextSteps = [...trip.steps];
     const enrichedTargets: Array<{ stepId: string; day: ParsedGoogleDay; needStart: boolean; needEnd: boolean }> = [];
 
@@ -113,7 +112,7 @@ export function TripEditor({
           durationMinutes: day.durationMinutes > 0 ? day.durationMinutes : cur.durationMinutes,
           departureCity: cur.departureCity.trim() ? cur.departureCity : day.startPlaceName || '',
           arrivalAddress: cur.arrivalAddress.trim() ? cur.arrivalAddress : day.endPlaceName || '',
-          routeSource: 'google-maps',
+          routeSource: 'owntracks',
           viaCities: [],
         };
         nextSteps[existingIndex] = updatedStep;
@@ -136,7 +135,7 @@ export function TripEditor({
           routePoints: day.points,
           routeSegments: day.segments,
           viaCities: [],
-          routeSource: 'google-maps',
+          routeSource: 'owntracks',
           photoDataUrl: null,
           description: '',
         };
@@ -157,7 +156,7 @@ export function TripEditor({
       steps: nextSteps,
     });
     onNotify(
-      `${chosenDays.length} journée${chosenDays.length > 1 ? 's' : ''} Google Maps appliquée${chosenDays.length > 1 ? 's' : ''}.`
+      `${chosenDays.length} journée${chosenDays.length > 1 ? 's' : ''} GPS appliquée${chosenDays.length > 1 ? 's' : ''}.`
     );
 
     // Enrichissement doux en arrière-plan (villes de départ/arrivée et villes traversées)
@@ -229,28 +228,23 @@ export function TripEditor({
               ? 'Enregistrement…'
               : saveStatus === 'error'
                 ? 'Erreur de synchronisation'
-                : 'Synchronisé sur vos appareils'}
+                : localOnly
+                  ? 'Enregistré sur cet appareil'
+                  : 'Synchronisé sur vos appareils'}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setOwnTracksModalOpen(true)}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 border-forest bg-forest/5 px-4 py-2 font-bold text-forest transition hover:bg-forest/15"
-          >
-            <Satellite className="h-5 w-5" />
-            <span>Trajets auto (GPS)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setGoogleModalOpen(true)}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 border-forest bg-white px-4 py-2 font-bold text-forest transition hover:bg-cream"
-          >
-            <MapIcon className="h-5 w-5" />
-            <span>Importer mes trajets Google Maps</span>
-          </button>
+          {!localOnly && (
+            <button
+              type="button"
+              onClick={() => setOwnTracksModalOpen(true)}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 border-forest bg-forest/5 px-4 py-2 font-bold text-forest transition hover:bg-forest/15"
+            >
+              <Satellite className="h-5 w-5" />
+              <span>Trajets auto (GPS)</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -347,7 +341,6 @@ export function TripEditor({
                   onMoveUp={() => handleMoveStep(index, -1)}
                   onMoveDown={() => handleMoveStep(index, 1)}
                   onDelete={() => setStepToDelete(step)}
-                  onOpenGoogleImport={() => setGoogleModalOpen(true)}
                 />
               ))}
             </div>
@@ -367,21 +360,16 @@ export function TripEditor({
         </button>
       </div>
 
-      <GoogleMapsImportModal
-        open={googleModalOpen}
-        existingSteps={trip.steps}
-        onClose={() => setGoogleModalOpen(false)}
-        onApplyDays={handleApplyGoogleDays}
-      />
-
-      <OwnTracksImportModal
-        open={ownTracksModalOpen}
-        displayName={displayName}
-        existingSteps={trip.steps}
-        onClose={() => setOwnTracksModalOpen(false)}
-        onApplyDays={handleApplyGoogleDays}
-        onNotify={onNotify}
-      />
+      {!localOnly && (
+        <OwnTracksImportModal
+          open={ownTracksModalOpen}
+          displayName={displayName}
+          existingSteps={trip.steps}
+          onClose={() => setOwnTracksModalOpen(false)}
+          onApplyDays={handleApplyOwnTracksDays}
+          onNotify={onNotify}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(stepToDelete)}

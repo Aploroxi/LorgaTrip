@@ -129,7 +129,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 htmlFor="auth-identifier"
                 className="mb-1.5 block text-sm font-bold text-ink"
               >
-                Votre identifiant ou adresse email
+                Votre adresse email ou nom d’utilisateur
               </label>
               <input
                 id="auth-identifier"
@@ -139,7 +139,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Ex. papi ou votre email"
+                placeholder="Ex. jean.dupont@email.fr ou jean"
                 className="min-h-[54px] w-full rounded-xl border-2 border-border-warm bg-cream/60 px-4 py-3 text-lg font-semibold text-ink focus:border-forest focus:bg-white focus:outline-none"
                 autoFocus
               />

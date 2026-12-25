@@ -17,6 +17,7 @@ import { TripList } from './components/TripList';
 import {
   deleteTrip as deleteLocalTrip,
   getAllTrips as getLocalTrips,
+  mergeTrips as mergeLocalTrips,
   replaceAllTrips as replaceLocalTrips,
   saveTrip as saveLocalTrip,
 } from './db/storage';
@@ -24,14 +25,16 @@ import type { Trip } from './types';
 import { createEmptyTrip } from './utils/format';
 import { createSampleTrip } from './utils/sampleTrip';
 
+const IS_LOCAL_ONLY = import.meta.env.VITE_LOCAL_ONLY === 'true';
+
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [authChecking, setAuthChecking] = useState(true);
+  const [authChecking, setAuthChecking] = useState(!IS_LOCAL_ONLY);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [localTripsToMigrate, setLocalTripsToMigrate] = useState<Trip[]>([]);
   const [migratingLocal, setMigratingLocal] = useState(false);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
-  const [loadingTrips, setLoadingTrips] = useState(false);
+  const [loadingTrips, setLoadingTrips] = useState(IS_LOCAL_ONLY);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [adminOpen, setAdminOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -54,7 +57,6 @@ export default function App() {
       setTrips(sorted);
 
       if (sorted.length === 0) {
-        // Propose la migration d'éventuels anciens voyages stockés localement
         const local = await getLocalTrips().catch(() => []);
         if (local.length > 0) {
           setLocalTripsToMigrate(local);
@@ -73,8 +75,23 @@ export default function App() {
     }
   }, [notify]);
 
+  // Chargement initial : local-only (GitHub Pages) ou authentifié (Railway)
   useEffect(() => {
     let active = true;
+    if (IS_LOCAL_ONLY) {
+      getLocalTrips()
+        .then((loaded) => {
+          if (!active) return;
+          setTrips(loaded);
+        })
+        .finally(() => {
+          if (active) setLoadingTrips(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
     fetchMe()
       .then((me) => {
         if (!active) return;
@@ -92,7 +109,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user) {
+    if (!IS_LOCAL_ONLY && user) {
       void loadAccountTrips();
     }
   }, [user, loadAccountTrips]);
@@ -159,6 +176,10 @@ export default function App() {
     setSaveStatus('saving');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     await saveLocalTrip(fresh).catch(() => undefined);
+    if (IS_LOCAL_ONLY) {
+      setSaveStatus('saved');
+      return;
+    }
     try {
       await upsertTrip(fresh);
       setSaveStatus('saved');
@@ -176,6 +197,10 @@ export default function App() {
     notify('Voyage d’exemple ajouté !');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     await saveLocalTrip(sample).catch(() => undefined);
+    if (IS_LOCAL_ONLY) {
+      setSaveStatus('saved');
+      return;
+    }
     try {
       await upsertTrip(sample);
       setSaveStatus('saved');
@@ -191,6 +216,11 @@ export default function App() {
         .map((t) => (t.id === updated.id ? updated : t))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     );
+    if (IS_LOCAL_ONLY) {
+      setSaveStatus('saving');
+      void saveLocalTrip(updated).then(() => setSaveStatus('saved'));
+      return;
+    }
     void saveLocalTrip(updated).catch(() => undefined);
     scheduleRemoteSave(updated);
   };
@@ -204,6 +234,10 @@ export default function App() {
     setTrips((prev) => prev.filter((t) => t.id !== id));
     if (activeTripId === id) setActiveTripId(null);
     await deleteLocalTrip(id).catch(() => undefined);
+    if (IS_LOCAL_ONLY) {
+      notify('Voyage supprimé.');
+      return;
+    }
     try {
       await deleteRemoteTrip(id);
       notify('Voyage supprimé.');
@@ -216,6 +250,13 @@ export default function App() {
   const handleImportSingleTrip = async (trip: Trip) => {
     const updatedTrip = { ...trip, updatedAt: new Date().toISOString() };
     await saveLocalTrip(updatedTrip).catch(() => undefined);
+    if (IS_LOCAL_ONLY) {
+      const refreshed = await getLocalTrips();
+      setTrips(refreshed);
+      setActiveTripId(updatedTrip.id);
+      notify(`Voyage « ${updatedTrip.title} » importé !`);
+      return;
+    }
     try {
       await upsertTrip(updatedTrip);
       const refreshed = await fetchTrips();
@@ -230,6 +271,22 @@ export default function App() {
   };
 
   const handleRestoreBackup = async (importedTrips: Trip[], mode: 'merge' | 'replace') => {
+    if (IS_LOCAL_ONLY) {
+      if (mode === 'replace') {
+        await replaceLocalTrips(importedTrips);
+        notify(
+          `Sauvegarde restaurée (${importedTrips.length} voyage${importedTrips.length > 1 ? 's' : ''}).`
+        );
+      } else {
+        await mergeLocalTrips(importedTrips);
+        notify(
+          `${importedTrips.length} voyage${importedTrips.length > 1 ? 's' : ''} ajouté${importedTrips.length > 1 ? 's' : ''} !`
+        );
+      }
+      const refreshed = await getLocalTrips();
+      setTrips(refreshed);
+      return;
+    }
     try {
       await bulkUploadTrips(importedTrips, mode);
       const refreshed = await fetchTrips();
@@ -268,7 +325,7 @@ export default function App() {
     }
   };
 
-  if (authChecking) {
+  if (!IS_LOCAL_ONLY && authChecking) {
     return (
       <div className="app-shell flex min-h-screen items-center justify-center gap-3 bg-cream text-lg font-semibold text-forest">
         <Loader2 className="h-7 w-7 animate-spin" />
@@ -277,7 +334,7 @@ export default function App() {
     );
   }
 
-  if (!user) {
+  if (!IS_LOCAL_ONLY && !user) {
     return <AuthScreen onAuthenticated={handleAuthenticated} />;
   }
 
@@ -285,22 +342,23 @@ export default function App() {
     <div className="app-shell min-h-screen bg-cream text-ink">
       <Header
         showBack={Boolean(activeTrip)}
-        user={user}
+        user={IS_LOCAL_ONLY ? null : user}
         onGoHome={() => setActiveTripId(null)}
         onNewTrip={() => void handleNewTrip()}
-        onOpenAdmin={() => setAdminOpen(true)}
-        onLogout={() => void handleLogout()}
+        onOpenAdmin={IS_LOCAL_ONLY ? undefined : () => setAdminOpen(true)}
+        onLogout={IS_LOCAL_ONLY ? undefined : () => void handleLogout()}
       />
 
       {loadingTrips ? (
         <div className="flex min-h-[50vh] items-center justify-center gap-3 text-lg font-semibold text-forest">
           <Loader2 className="h-7 w-7 animate-spin" />
-          <span>Synchronisation de vos voyages…</span>
+          <span>{IS_LOCAL_ONLY ? 'Ouverture de votre journal…' : 'Synchronisation de vos voyages…'}</span>
         </div>
       ) : activeTrip ? (
         <TripEditor
           trip={activeTrip}
-          displayName={user.displayName}
+          displayName={user?.displayName || 'Voyageur'}
+          localOnly={IS_LOCAL_ONLY}
           saveStatus={saveStatus}
           onChangeTrip={handleChangeTrip}
           onNotify={notify}
@@ -308,9 +366,9 @@ export default function App() {
       ) : (
         <TripList
           trips={trips}
-          localTripsCount={localTripsToMigrate.length}
+          localTripsCount={IS_LOCAL_ONLY ? 0 : localTripsToMigrate.length}
           migratingLocal={migratingLocal}
-          onMigrateLocalTrips={() => void handleMigrateLocalTrips()}
+          onMigrateLocalTrips={IS_LOCAL_ONLY ? undefined : () => void handleMigrateLocalTrips()}
           onOpenTrip={(id) => {
             setActiveTripId(id);
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -324,7 +382,7 @@ export default function App() {
         />
       )}
 
-      {adminOpen && user.role === 'admin' && (
+      {!IS_LOCAL_ONLY && adminOpen && user?.role === 'admin' && (
         <AdminPanel
           currentUserId={user.id}
           onClose={() => setAdminOpen(false)}

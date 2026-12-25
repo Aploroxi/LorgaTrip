@@ -7,6 +7,7 @@ import {
   MapPin,
   RefreshCw,
   Satellite,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import {
@@ -27,6 +28,14 @@ interface OwnTracksImportModalProps {
   onNotify: (message: string) => void;
 }
 
+function isStepAlreadyImported(step: TripStep): boolean {
+  return (
+    step.routeSource === 'owntracks' ||
+    step.routeSource === 'google-maps' ||
+    step.routePoints.length >= 2
+  );
+}
+
 export function OwnTracksImportModal({
   open,
   displayName,
@@ -44,10 +53,13 @@ export function OwnTracksImportModal({
   const [showShortDays, setShowShortDays] = useState(false);
   const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set());
 
-  const existingDateSet = useMemo(
-    () => new Set(existingSteps.map((s) => s.date)),
-    [existingSteps]
-  );
+  const existingByDate = useMemo(() => {
+    const map = new Map<string, TripStep>();
+    for (const s of existingSteps) {
+      map.set(s.date, s);
+    }
+    return map;
+  }, [existingSteps]);
 
   const loadData = async () => {
     setLoading(true);
@@ -60,8 +72,13 @@ export function OwnTracksImportModal({
       setDays(daysRes.days);
       setTotalPoints(daysRes.totalPoints);
       setConfig(cfg);
+
+      // Ne pré-coche QUE les journées qui correspondent à une étape vierge (jamais celles déjà importées)
       const autoMatches = daysRes.days
-        .filter((d) => existingDateSet.has(d.date))
+        .filter((d) => {
+          const existing = existingByDate.get(d.date);
+          return existing !== undefined && !isStepAlreadyImported(existing);
+        })
         .map((d) => d.date);
       setSelectedDates(new Set(autoMatches));
     } catch (err) {
@@ -82,9 +99,13 @@ export function OwnTracksImportModal({
     [days, showShortDays]
   );
 
-  const matchingCount = useMemo(
-    () => days.filter((d) => existingDateSet.has(d.date)).length,
-    [days, existingDateSet]
+  const pendingMatchCount = useMemo(
+    () =>
+      days.filter((d) => {
+        const existing = existingByDate.get(d.date);
+        return existing !== undefined && !isStepAlreadyImported(existing);
+      }).length,
+    [days, existingByDate]
   );
 
   if (!open) return null;
@@ -98,8 +119,17 @@ export function OwnTracksImportModal({
     });
   };
 
-  const selectMatching = () => {
-    setSelectedDates(new Set(days.filter((d) => existingDateSet.has(d.date)).map((d) => d.date)));
+  const selectPendingMatches = () => {
+    setSelectedDates(
+      new Set(
+        days
+          .filter((d) => {
+            const existing = existingByDate.get(d.date);
+            return existing !== undefined && !isStepAlreadyImported(existing);
+          })
+          .map((d) => d.date)
+      )
+    );
   };
 
   const handleApply = async () => {
@@ -171,13 +201,13 @@ export function OwnTracksImportModal({
             </h3>
             <ol className="mt-2.5 list-decimal space-y-1.5 pl-5 text-sm text-ink-muted">
               <li>
-                Installez l’application gratuite <strong className="text-ink">OwnTracks</strong> depuis l’App Store.
+                Installez l’application gratuite <strong className="text-ink">OwnTracks</strong> depuis l’App Store et autorisez la localisation sur <strong className="text-ink">Toujours</strong>.
               </li>
               <li>
-                Téléchargez votre fichier de réglage ci-dessous puis ouvrez-le avec <strong className="text-ink">OwnTracks</strong> (un seul clic).
+                <strong className="text-ink">Méthode la plus simple (URL)</strong> : cliquez <strong className="text-ink">Copier l’URL</strong> ci-dessous, puis dans OwnTracks ouvrez <strong className="text-ink">ⓘ → Settings</strong>, passez <strong className="text-ink">Mode</strong> sur <strong className="text-ink">HTTP</strong>, collez l’URL et laissez <em>Authentication</em> désactivé.
               </li>
               <li>
-                Autorisez la localisation <strong className="text-ink">Toujours</strong>. Ensuite, plus rien à faire !
+                <strong className="text-ink">Ou par fichier (.otrc)</strong> : activez d’abord <em>Allow external configuration</em> dans OwnTracks (<strong className="text-ink">ⓘ → Settings</strong>), puis ouvrez le fichier téléchargé avec OwnTracks.
               </li>
             </ol>
 
@@ -185,25 +215,25 @@ export function OwnTracksImportModal({
               <button
                 type="button"
                 disabled={!config}
-                onClick={() => {
-                  if (!config) return;
-                  downloadOwnTracksConfigFile(config, displayName);
-                  onNotify('Fichier .otrc téléchargé ! Ouvrez-le dans OwnTracks.');
-                }}
+                onClick={() => void handleCopyUrl()}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-forest px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-forest-dark disabled:opacity-50"
               >
-                <Download className="h-4 w-4" />
-                <span>Télécharger la config (.otrc)</span>
+                <Copy className="h-4 w-4" />
+                <span>Copier l’URL</span>
               </button>
 
               <button
                 type="button"
                 disabled={!config}
-                onClick={() => void handleCopyUrl()}
+                onClick={() => {
+                  if (!config) return;
+                  downloadOwnTracksConfigFile(config, displayName);
+                  onNotify('Fichier .otrc téléchargé ! Activez "Allow external configuration" dans OwnTracks avant de l’ouvrir.');
+                }}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border-2 border-border-warm bg-white px-4 py-2 text-sm font-bold text-ink hover:bg-sand disabled:opacity-50"
               >
-                <Copy className="h-4 w-4" />
-                <span>Copier l’URL</span>
+                <Download className="h-4 w-4" />
+                <span>Config (.otrc)</span>
               </button>
 
               <button
@@ -239,13 +269,13 @@ export function OwnTracksImportModal({
                 </h3>
 
                 <div className="flex flex-wrap items-center gap-3">
-                  {matchingCount > 0 && (
+                  {pendingMatchCount > 0 && (
                     <button
                       type="button"
-                      onClick={selectMatching}
+                      onClick={selectPendingMatches}
                       className="rounded-lg border-2 border-forest bg-white px-3 py-1.5 text-sm font-bold text-forest hover:bg-cream"
                     >
-                      Associer aux {matchingCount} date{matchingCount > 1 ? 's' : ''} du trip
+                      Associer aux {pendingMatchCount} date{pendingMatchCount > 1 ? 's' : ''} du trip
                     </button>
                   )}
 
@@ -261,6 +291,13 @@ export function OwnTracksImportModal({
                 </div>
               </div>
 
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-forest">
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span>
+                  Les journées déjà importées sont décochées par défaut pour protéger vos modifications manuelles (adresses précises, récit, photo).
+                </span>
+              </p>
+
               <div className="max-h-[280px] space-y-2 overflow-y-auto pr-1">
                 {visibleDays.length === 0 ? (
                   <p className="rounded-xl border border-border-warm bg-cream p-4 text-center text-ink-muted">
@@ -269,7 +306,10 @@ export function OwnTracksImportModal({
                 ) : (
                   visibleDays.map((day) => {
                     const checked = selectedDates.has(day.date);
-                    const matchesStep = existingDateSet.has(day.date);
+                    const existingStep = existingByDate.get(day.date);
+                    const alreadyImported = existingStep ? isStepAlreadyImported(existingStep) : false;
+                    const pendingMatch = Boolean(existingStep && !alreadyImported);
+
                     return (
                       <label
                         key={day.date}
@@ -301,7 +341,11 @@ export function OwnTracksImportModal({
                           </div>
                         </div>
 
-                        {matchesStep ? (
+                        {alreadyImported ? (
+                          <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-xs font-bold text-ink-muted">
+                            Déjà importée
+                          </span>
+                        ) : pendingMatch ? (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-forest/15 px-3 py-1 text-xs font-bold text-forest-dark">
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             <span>Met à jour l’étape</span>

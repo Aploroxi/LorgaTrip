@@ -3,6 +3,8 @@ import type { ParsedGoogleDay, Trip } from '../types';
 export interface AuthUser {
   id: string;
   identifier: string;
+  email: string | null;
+  username: string | null;
   displayName: string;
   role: 'admin' | 'user';
   owntracksToken: string;
@@ -11,6 +13,8 @@ export interface AuthUser {
 export interface AdminUserSummary {
   id: string;
   identifier: string;
+  email: string | null;
+  username: string | null;
   displayName: string;
   role: 'admin' | 'user';
   hasPassword: boolean;
@@ -107,13 +111,14 @@ export async function fetchAdminUsers(): Promise<AdminUserSummary[]> {
   return data.users;
 }
 
-export async function createAdminUser(
-  identifier: string,
-  displayName: string
-): Promise<AdminUserSummary> {
+export async function createAdminUser(payload: {
+  email?: string;
+  username?: string;
+  displayName: string;
+}): Promise<AdminUserSummary> {
   const data = await apiFetch<{ user: AdminUserSummary }>('/api/admin/users', {
     method: 'POST',
-    body: JSON.stringify({ identifier, displayName }),
+    body: JSON.stringify(payload),
   });
   return data.user;
 }

@@ -9,7 +9,7 @@ export interface ViaCity {
   lng: number;
 }
 
-export type RouteSource = 'manual' | 'osrm' | 'google-maps' | 'gpx';
+export type RouteSource = 'manual' | 'osrm' | 'google-maps' | 'gpx' | 'owntracks';
 
 export type TransportMode = 'driving' | 'walking' | 'cycling' | 'transit' | 'other';
 
