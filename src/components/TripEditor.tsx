@@ -3,10 +3,14 @@ import {
   AlertCircle,
   Check,
   Download,
+  ExternalLink,
+  Loader2,
   Plus,
   Printer,
   Satellite,
+  X,
 } from 'lucide-react';
+import { createPrintToken, upsertTrip } from '../api/client';
 import type { ParsedGoogleDay, Trip, TripStep } from '../types';
 import { exportSingleTrip } from '../utils/exportImport';
 import {
@@ -25,22 +29,34 @@ import { StepCard } from './StepCard';
 interface TripEditorProps {
   trip: Trip;
   displayName: string;
-  localOnly?: boolean;
   saveStatus: 'saved' | 'saving' | 'error';
   onChangeTrip: (updated: Trip) => void;
   onNotify: (message: string) => void;
 }
 
+function isIosStandalonePwa(): boolean {
+  const isIOS =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!isIOS) return false;
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return (
+    nav.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches
+  );
+}
+
 export function TripEditor({
   trip,
   displayName,
-  localOnly = false,
   saveStatus,
   onChangeTrip,
   onNotify,
 }: TripEditorProps) {
   const [ownTracksModalOpen, setOwnTracksModalOpen] = useState(false);
   const [stepToDelete, setStepToDelete] = useState<TripStep | null>(null);
+  const [preparingPrint, setPreparingPrint] = useState(false);
+  const [fallbackPrintUrl, setFallbackPrintUrl] = useState<string | null>(null);
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -192,6 +208,37 @@ export function TripEditor({
     }
   };
 
+  const handlePrint = async () => {
+    if (!isIosStandalonePwa()) {
+      window.print();
+      return;
+    }
+
+    // Sur iPhone en mode PWA (écran d'accueil), window.print() est bloqué par WebKit.
+    // On ouvre la vue dédiée dans Safari avec un jeton temporaire.
+    const popup = window.open('about:blank', '_blank');
+    setPreparingPrint(true);
+    try {
+      await upsertTrip(trip);
+      const token = await createPrintToken(trip.id);
+      const printUrl = `${window.location.origin}/?printToken=${encodeURIComponent(token)}`;
+      if (popup && !popup.closed) {
+        popup.location.href = printUrl;
+      } else {
+        setFallbackPrintUrl(printUrl);
+      }
+    } catch (err) {
+      if (popup && !popup.closed) popup.close();
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de préparer l’impression pour le moment.'
+      );
+    } finally {
+      setPreparingPrint(false);
+    }
+  };
+
   const dateRangeLabel =
     stats.startDate && stats.endDate
       ? stats.startDate === stats.endDate
@@ -228,23 +275,19 @@ export function TripEditor({
               ? 'Enregistrement…'
               : saveStatus === 'error'
                 ? 'Erreur de synchronisation'
-                : localOnly
-                  ? 'Enregistré sur cet appareil'
-                  : 'Synchronisé sur vos appareils'}
+                : 'Synchronisé sur vos appareils'}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {!localOnly && (
-            <button
-              type="button"
-              onClick={() => setOwnTracksModalOpen(true)}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 border-forest bg-forest/5 px-4 py-2 font-bold text-forest transition hover:bg-forest/15"
-            >
-              <Satellite className="h-5 w-5" />
-              <span>Trajets auto (GPS)</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setOwnTracksModalOpen(true)}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 border-forest bg-forest/5 px-4 py-2 font-bold text-forest transition hover:bg-forest/15"
+          >
+            <Satellite className="h-5 w-5" />
+            <span>Trajets auto (GPS)</span>
+          </button>
 
           <button
             type="button"
@@ -260,11 +303,18 @@ export function TripEditor({
 
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-terra px-5 py-2 font-bold text-white shadow-xs transition hover:bg-terra-dark"
+            disabled={preparingPrint}
+            onClick={() => void handlePrint()}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-terra px-5 py-2 font-bold text-white shadow-xs transition hover:bg-terra-dark disabled:opacity-60"
           >
-            <Printer className="h-5 w-5" />
-            <span>Imprimer / Enregistrer en PDF</span>
+            {preparingPrint ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Printer className="h-5 w-5" />
+            )}
+            <span>
+              {preparingPrint ? 'Préparation…' : 'Imprimer / Enregistrer en PDF'}
+            </span>
           </button>
         </div>
       </div>
@@ -360,15 +410,60 @@ export function TripEditor({
         </button>
       </div>
 
-      {!localOnly && (
-        <OwnTracksImportModal
-          open={ownTracksModalOpen}
-          displayName={displayName}
-          existingSteps={trip.steps}
-          onClose={() => setOwnTracksModalOpen(false)}
-          onApplyDays={handleApplyOwnTracksDays}
-          onNotify={onNotify}
-        />
+      <OwnTracksImportModal
+        open={ownTracksModalOpen}
+        displayName={displayName}
+        existingSteps={trip.steps}
+        onClose={() => setOwnTracksModalOpen(false)}
+        onApplyDays={handleApplyOwnTracksDays}
+        onNotify={onNotify}
+      />
+
+      {fallbackPrintUrl && (
+        <div
+          className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="safari-print-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border-2 border-border-warm bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <h2 id="safari-print-title" className="text-xl font-extrabold text-ink">
+                Imprimer depuis Safari
+              </h2>
+              <button
+                type="button"
+                onClick={() => setFallbackPrintUrl(null)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border-2 border-border-warm bg-white text-ink hover:bg-sand"
+                aria-label="Fermer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mt-2 text-base text-ink-muted">
+              Sur iPhone, touchez le bouton ci-dessous pour ouvrir le carnet dans Safari puis lancer l’impression ou l’export PDF.
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <a
+                href={fallbackPrintUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setFallbackPrintUrl(null)}
+                className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-terra px-5 py-3 font-bold text-white shadow-xs transition hover:bg-terra-dark"
+              >
+                <ExternalLink className="h-5 w-5" />
+                <span>Ouvrir la page d’impression Safari</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setFallbackPrintUrl(null)}
+                className="min-h-[46px] w-full rounded-xl border-2 border-border-warm bg-cream font-bold text-ink hover:bg-sand"
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ConfirmDialog

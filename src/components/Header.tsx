@@ -4,11 +4,11 @@ import { CampervanIcon } from './CampervanIcon';
 
 interface HeaderProps {
   showBack: boolean;
-  user?: AuthUser | null;
+  user: AuthUser;
   onGoHome: () => void;
   onNewTrip: () => void;
-  onOpenAdmin?: () => void;
-  onLogout?: () => void;
+  onOpenAdmin: () => void;
+  onLogout: () => void;
 }
 
 export function Header({

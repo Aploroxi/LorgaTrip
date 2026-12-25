@@ -100,9 +100,11 @@ export function buildOwnTracksConfig(
     url,
     tid,
     deviceId,
-    locatorDisplacement: 50,
-    locatorInterval: 60,
-    monitoring: 1,
+    locatorDisplacement: 15,
+    locatorInterval: 10,
+    monitoring: 2,
+    ignoreInaccurateLocations: 100,
+    positions: 50,
     cmd: false,
     pubTopicBase: '',
   };
@@ -126,7 +128,7 @@ export function buildOwnTracksDays(rows: OwnTracksPointRow[]): ParsedDayDto[] {
     );
     if (sorted.length === 0) continue;
 
-    // Filtre les micro-sauts GPS (< 30 m) sauf premier et dernier point
+    // Filtre les micro-sauts GPS (< 10 m) sauf premier et dernier point
     const filtered: Array<{ lat: number; lng: number; timeMs: number; vel: number | null }> = [];
     for (let i = 0; i < sorted.length; i++) {
       const r = sorted[i];
@@ -142,7 +144,7 @@ export function buildOwnTracksDays(rows: OwnTracksPointRow[]): ParsedDayDto[] {
       }
       const prev = filtered[filtered.length - 1];
       const distKm = haversineKm(prev, pt);
-      if (distKm >= 0.03) {
+      if (distKm >= 0.01) {
         filtered.push(pt);
       }
     }
@@ -194,8 +196,8 @@ export function buildOwnTracksDays(rows: OwnTracksPointRow[]): ParsedDayDto[] {
     }
 
     const totalPoints = filtered.map((p) => ({ lat: p.lat, lng: p.lng }));
-    const simplifiedPoints = downsample(totalPoints, 250);
-    const maxPtsPerSeg = Math.max(20, Math.floor(250 / Math.max(1, rawSegments.length)));
+    const simplifiedPoints = downsample(totalPoints, 500);
+    const maxPtsPerSeg = Math.max(40, Math.floor(500 / Math.max(1, rawSegments.length)));
     const segments: RouteSegment[] = rawSegments.map((seg) => ({
       mode: seg.mode,
       points: downsample(seg.points, maxPtsPerSeg),

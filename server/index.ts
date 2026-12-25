@@ -617,15 +617,17 @@ app.post('/api/owntracks/:token', async (req: Request, res: Response, next: Next
       return;
     }
 
-    const body = req.body;
-    if (body && typeof body === 'object' && body._type === 'location') {
-      const lat = Number(body.lat);
-      const lng = Number(body.lon);
-      const acc = body.acc !== undefined ? Number(body.acc) : null;
-      const vel = body.vel !== undefined ? Number(body.vel) : null;
-      const batt = body.batt !== undefined ? Math.round(Number(body.batt)) : null;
-      const tid = typeof body.tid === 'string' ? body.tid.slice(0, 8) : null;
-      const tst = Number(body.tst);
+    const events = Array.isArray(req.body) ? req.body : req.body ? [req.body] : [];
+    for (const item of events) {
+      if (!item || typeof item !== 'object' || item._type !== 'location') continue;
+
+      const lat = Number(item.lat);
+      const lng = Number(item.lon);
+      const acc = item.acc !== undefined ? Number(item.acc) : null;
+      const vel = item.vel !== undefined ? Number(item.vel) : null;
+      const batt = item.batt !== undefined ? Math.round(Number(item.batt)) : null;
+      const tid = typeof item.tid === 'string' ? item.tid.slice(0, 8) : null;
+      const tst = Number(item.tst);
       const recordedAt =
         Number.isFinite(tst) && tst > 0 ? new Date(tst * 1000) : new Date();
 
@@ -636,7 +638,7 @@ app.post('/api/owntracks/:token', async (req: Request, res: Response, next: Next
         lat <= 90 &&
         lng >= -180 &&
         lng <= 180;
-      const goodAccuracy = acc === null || !Number.isFinite(acc) || acc <= 300;
+      const goodAccuracy = acc === null || !Number.isFinite(acc) || acc <= 150;
 
       if (validCoords && goodAccuracy) {
         const dateStr = toParisDateStr(recordedAt);
@@ -659,6 +661,72 @@ app.post('/api/owntracks/:token', async (req: Request, res: Response, next: Next
     }
 
     res.status(200).json([]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------- Impression PDF temporaire (iOS PWA Safari) ----------
+const printTokens = new Map<string, { tripId: string; userId: string; expiresAt: number }>();
+const PRINT_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+function cleanupExpiredPrintTokens(): void {
+  const now = Date.now();
+  for (const [key, value] of printTokens.entries()) {
+    if (value.expiresAt <= now) printTokens.delete(key);
+  }
+}
+
+app.post(
+  '/api/trips/:id/print-token',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      cleanupExpiredPrintTokens();
+      const tripId = getParamId(req);
+      const result = await pool.query<{ id: string }>(
+        'SELECT id FROM trips WHERE id = $1 AND user_id = $2',
+        [tripId, req.user!.id]
+      );
+      if (result.rows.length === 0) {
+        res.status(404).json({ error: 'Voyage introuvable.' });
+        return;
+      }
+
+      const token = generateToken(24);
+      printTokens.set(token, {
+        tripId,
+        userId: req.user!.id,
+        expiresAt: Date.now() + PRINT_TOKEN_TTL_MS,
+      });
+      res.json({ token });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.get('/api/print/:token', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    cleanupExpiredPrintTokens();
+    const token = Array.isArray(req.params.token) ? req.params.token[0] : req.params.token;
+    const entry = token ? printTokens.get(token) : undefined;
+    if (!entry || entry.expiresAt <= Date.now()) {
+      res.status(404).json({ error: 'Lien d’impression expiré ou invalide.' });
+      return;
+    }
+
+    const result = await pool.query<{ data: Record<string, unknown> }>(
+      'SELECT data FROM trips WHERE id = $1 AND user_id = $2',
+      [entry.tripId, entry.userId]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: 'Voyage introuvable.' });
+      return;
+    }
+
+    res.json({ trip: row.data });
   } catch (err) {
     next(err);
   }

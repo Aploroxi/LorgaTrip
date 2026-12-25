@@ -197,17 +197,17 @@ export function OwnTracksImportModal({
           {/* Installation 1 seule fois */}
           <section className="rounded-2xl border-2 border-border-warm bg-cream/60 p-4">
             <h3 className="font-extrabold text-ink">
-              Configuration unique sur l’iPhone (une seule fois)
+              Configuration automatique haute précision (1 seule fois)
             </h3>
             <ol className="mt-2.5 list-decimal space-y-1.5 pl-5 text-sm text-ink-muted">
               <li>
-                Installez l’application gratuite <strong className="text-ink">OwnTracks</strong> depuis l’App Store et autorisez la localisation sur <strong className="text-ink">Toujours</strong>.
+                <strong className="text-ink">Réglages iPhone → OwnTracks</strong> : mettez <strong className="text-ink">Position → Toujours</strong> avec <strong className="text-ink">Position exacte</strong> activée, et activez <strong className="text-ink">Actualiser en arrière-plan</strong>.
               </li>
               <li>
-                <strong className="text-ink">Méthode la plus simple (URL)</strong> : cliquez <strong className="text-ink">Copier l’URL</strong> ci-dessous, puis dans OwnTracks ouvrez <strong className="text-ink">ⓘ → Settings</strong>, passez <strong className="text-ink">Mode</strong> sur <strong className="text-ink">HTTP</strong>, collez l’URL et laissez <em>Authentication</em> désactivé.
+                <strong className="text-ink">Méthode rapide (fichier .otrc haute précision)</strong> : dans OwnTracks (<strong className="text-ink">ⓘ → Settings</strong>), activez <em>Allow external configuration</em> puis ouvrez le fichier <strong className="text-ink">Config (.otrc)</strong> ci-dessous. Il règle tout seul le mode <strong className="text-ink">Move (||&gt;)</strong>, 1 point tous les <strong className="text-ink">15 m / 10 s</strong>.
               </li>
               <li>
-                <strong className="text-ink">Ou par fichier (.otrc)</strong> : activez d’abord <em>Allow external configuration</em> dans OwnTracks (<strong className="text-ink">ⓘ → Settings</strong>), puis ouvrez le fichier téléchargé avec OwnTracks.
+                <strong className="text-ink">Ou manuellement par URL</strong> : cliquez <strong className="text-ink">Copier l’URL</strong>, passez <strong className="text-ink">Mode</strong> sur <strong className="text-ink">HTTP</strong>, collez l’URL, activez l’icône <strong className="text-ink">Move (||&gt;)</strong> en haut à droite sur la carte, et réglez <em>locatorDisplacement</em> = <strong className="text-ink">15</strong> et <em>locatorInterval</em> = <strong className="text-ink">10</strong>. Ne fermez pas OwnTracks en la balayant vers le haut.
               </li>
             </ol>
 
@@ -215,25 +215,25 @@ export function OwnTracksImportModal({
               <button
                 type="button"
                 disabled={!config}
-                onClick={() => void handleCopyUrl()}
+                onClick={() => {
+                  if (!config) return;
+                  downloadOwnTracksConfigFile(config, displayName);
+                  onNotify('Fichier .otrc haute précision téléchargé ! Activez "Allow external configuration" dans OwnTracks avant de l’ouvrir.');
+                }}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-forest px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-forest-dark disabled:opacity-50"
               >
-                <Copy className="h-4 w-4" />
-                <span>Copier l’URL</span>
+                <Download className="h-4 w-4" />
+                <span>Config (.otrc)</span>
               </button>
 
               <button
                 type="button"
                 disabled={!config}
-                onClick={() => {
-                  if (!config) return;
-                  downloadOwnTracksConfigFile(config, displayName);
-                  onNotify('Fichier .otrc téléchargé ! Activez "Allow external configuration" dans OwnTracks avant de l’ouvrir.');
-                }}
+                onClick={() => void handleCopyUrl()}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border-2 border-border-warm bg-white px-4 py-2 text-sm font-bold text-ink hover:bg-sand disabled:opacity-50"
               >
-                <Download className="h-4 w-4" />
-                <span>Config (.otrc)</span>
+                <Copy className="h-4 w-4" />
+                <span>Copier l’URL</span>
               </button>
 
               <button
